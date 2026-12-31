@@ -1,0 +1,160 @@
+.center {
+  display: grid;
+  place-items: center;
+  padding: 30px;
+  min-height: 100vh;
+  min-height: 100svh;
+  background-image: radial-gradient(#cdd7e7 .85px, transparent 1px);
+  background-size: 17px 17px;
+}
+.login-panel {
+  display: grid;
+  grid-template-columns: 49% 51%;
+  width: min(100%, 1024px);
+  overflow: hidden;
+  background: white;
+  border-radius: 20px;
+  box-shadow: 0 18px 55px -22px #1f386844, 0 4px 14px #17315b0e, 0 0 0 1px #1228540a;
+}
+.login-form { padding: 42px clamp(34px, 4.2vw, 53px) 38px }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 27px; font-weight: 830 }
+.brand img { width: 43px; height: auto }
+.login-form h1 { margin: 36px 0 6px; font-size: clamp(32px, 3vw, 38px) }
+.login-form p:not(.error) { font-size: 17px }
+.login-form form { margin-top: 26px }
+.remember, .hint { display: flex; gap: 10px; align-items: center; font-size: 14px }
+.remember { margin-top: 21px; cursor: pointer; width: fit-content; font-weight: 500 }
+.remember input { margin: 0; accent-color: var(--orange); width: 17px; height: 17px; cursor: pointer }
+.hint { margin-top: 25px; color: var(--muted); justify-content: center; gap: 8px; letter-spacing: -.01em }
+.login-panel aside { position: relative; background: #f75800; color: white; text-align: center }
+aside img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 45% }
+aside div { position: absolute; bottom: 9.5%; width: 100%; padding: 0 12px }
+aside h2 { color: white; font-size: clamp(23px, 2.6vw, 32px); letter-spacing: -.035em }
+aside p { color: white; margin-top: 8px; font-size: 17px }
+header { background: white; border-bottom: 1px solid #dde3ec; box-shadow: 0 2px 8px #17315b04 }
+.bar, .workspace { width: min(1120px, 92%); margin: 0 auto }
+.bar, nav, .account, .title, .actions, .pages, .tools { display: flex; align-items: center }
+.bar { gap: clamp(28px, 5vw, 74px); min-height: 76px }
+.bar .brand { font-size: 24px }
+.bar .brand img { width: 38px }
+nav { gap: 14px; align-self: stretch }
+nav button { align-self: stretch; font-weight: 550; font-size: 15px; color: #414b60; padding: 3px 14px 0; border-bottom: 3px solid transparent }
+nav button[aria-pressed=true] { border-color: var(--orange); color: #de4900; font-weight: 680 }
+nav button:hover { color: #de4900 }
+.account { gap: 9px; margin-left: auto; font-size: 14px; font-weight: 550; min-width: 0 }
+.account span { max-width: 20vw; overflow: hidden; text-overflow: ellipsis }
+.account span::after { content: ''; border-right: 1px solid var(--line); margin-left: 22px }
+.account button { margin-right: -7px }
+.workspace { padding: 38px 0 80px }
+.title, .tools { justify-content: space-between; gap: 16px; flex-wrap: wrap }
+.title { margin-bottom: 24px }
+.drop {
+  border: 1.5px dashed #ff803d;
+  background: #fff8f3;
+  padding: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  border-radius: 14px;
+}
+.drop.drag { background: #ffe8d8 }
+.drop > svg { width: 46px; height: 46px; color: var(--orange); stroke-width: 2 }
+.drop div { border-left: 1px solid #dacfc8; padding-left: 28px; min-width: 292px }
+.drop strong { display: block; font-weight: 650 }
+.drop span, progress { display: block; margin-top: 5px; color: var(--muted); font-size: 14px; accent-color: var(--orange) }
+.tools { margin: 26px 0 18px; font-size: 14px; color: #1a7556; font-weight: 550 }
+.tools span:empty { display: none }
+.tools .input { width: min(390px, 100%); height: 44px }
+.list { background: white; border: 1px solid #dce2ee; border-radius: 13px; overflow: hidden }
+table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; font-size: 14px }
+th { background: #e9eef6; font-weight: 650; font-size: 13px; padding: 0 20px }
+th button { height: 46px }
+th svg { width: 14px; color: #636f82 }
+td { padding: 14px 20px; border-top: 1px solid #e1e6ef }
+tbody tr:hover { background: #fbfcff }
+.size { width: 17% }
+.date { width: 24% }
+.buttons { width: 212px }
+.name > div { display: flex; align-items: center; gap: 14px; font-weight: 550; overflow-wrap: anywhere }
+.name small { display: none; color: var(--muted); margin-top: 5px; font-size: 12px; font-weight: 400 }
+.zip {
+  display: grid;
+  place-items: center;
+  padding-top: 6px;
+  width: 29px;
+  height: 34px;
+  flex: none;
+  border-radius: 4px;
+  background: linear-gradient(45deg, #fd5000, #ff8100);
+  color: white;
+  font-size: 11px;
+  font-weight: 750;
+  position: relative;
+  clip-path: polygon(0 0, 67% 0, 100% 28%, 100% 100%, 0 100%);
+}
+.zip::before { content: ''; position: absolute; right: 0; top: 0; width: 10px; height: 10px; background: #ffc78a; border-bottom-left-radius: 3px }
+.actions { justify-content: flex-end; gap: 12px }
+td .actions > *, .pages button { border: 1px solid #d4dbe7; min-width: 42px; min-height: 36px; border-radius: 7px; padding: 0 10px; font-size: 13px }
+.actions svg { width: 18px; height: 18px }
+td .actions > *:hover, .pages button:hover { background: #f1f4fa }
+.remove { color: var(--red) }
+.empty { padding: 50px 12px; color: var(--muted); text-align: center }
+.pages { gap: 14px; margin-top: 24px; justify-content: center; font-size: 14px }
+dialog { width: min(420px, 92%); color: inherit; padding: 30px; border: 0; border-radius: 18px; box-shadow: 0 18px 80px #16233f24 }
+dialog::backdrop { background: #15223968 }
+dialog .title { flex-wrap: nowrap; margin-right: -6px }
+dialog p { margin-bottom: 24px; overflow-wrap: anywhere }
+@media (max-width: 930px) {
+  .login-panel { grid-template-columns: 51% 49% }
+  .login-form { padding: 36px 30px }
+  .login-panel aside { background: #ea4600 }
+  aside img { height: auto; max-height: 96%; mask-image: linear-gradient(black 80%, transparent) }
+  aside div { bottom: 12% }
+  .bar { gap: 20px }
+  nav { gap: 0 }
+  nav button { padding-inline: 10px }
+  .date { width: 25% }
+  td, th { padding-inline: 12px }
+}
+@media (max-width: 760px) {
+  .center { padding: 20px 15px }
+  .login-panel { width: min(440px, 100%); display: block }
+  .login-panel aside { display: none }
+  .login-form { padding: 34px clamp(22px, 6vw, 33px) }
+  .login-form h1 { margin-top: 32px }
+  .hint { font-size: 13px }
+  .input input { font-size: 16px }
+  .bar { flex-wrap: wrap; gap: 4px; padding-top: 14px }
+  .bar .brand { font-size: 22px }
+  .bar .brand img { width: 32px }
+  .account span { max-width: 30vw }
+  .account span::after { margin-left: 12px }
+  nav { order: 3; width: 100%; height: 51px; gap: 20px }
+  nav button { font-size: 14px; padding-inline: 2px; gap: 6px }
+  .workspace { padding-top: 25px }
+  h1 { font-size: 27px }
+  .title { margin-bottom: 18px }
+  .drop { padding: 22px 12px; flex-direction: column; gap: 13px; text-align: center }
+  .drop div { padding: 0; border: 0; min-width: 0 }
+  .drop .outline { min-height: 41px }
+  .tools { margin: 18px 0 14px }
+  .tools .input { width: 100% }
+  .size, .date, .actions span { display: none }
+  .buttons { width: 105px }
+  .name small { display: block }
+  .name > div { gap: 9px }
+  .actions { gap: 6px }
+  td .actions > * { min-width: 38px; min-height: 40px; padding: 0 }
+  td, th { padding-inline: 10px }
+  dialog { padding: 22px }
+  dialog h2 { font-size: 21px }
+}
+@media (max-width: 380px) {
+  .hint { font-size: 12px; gap: 5px }
+  .brand { font-size: 24px }
+  .login-form h1 { font-size: 29px }
+  .login-form p:not(.error) { font-size: 15px }
+  nav { gap: 12px }
+  .name .zip { display: none }
+}

@@ -1,55 +1,84 @@
+@font-face {
+  font-family: Inter;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
-  color-scheme: light dark;
-  background-color: #1a1a1a;
-  color: rgba(255, 255, 255, 0.87);
+  font-family: Inter, Arial, sans-serif;
+  color: #101421;
+  --ink: #0b0e15;
+  --muted: #515c70;
+  --line: #d1d8e3;
+  --orange: #fa5706;
+  --red: #c22c21;
+  background: #f0f4fb;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
 }
-
-body {
-  margin: 0;
-  display: flex;
-  place-items: center;
+* { box-sizing: border-box }
+body, p, h1, h2 { margin: 0 }
+button, a, input { font: inherit; color: inherit }
+button, a {
+  border: none;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  min-width: 320px;
-  min-height: 100vh;
-}
-
-.container {
-  text-align: center;
-  padding: 2rem;
-  max-width: 400px;
-  background: #242424;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-}
-
-h1 {
-  font-size: 1.5rem;
-  margin-bottom: 0.5rem;
-}
-
-p {
-  color: #a1a1a1;
-  font-size: 0.9rem;
-  margin-bottom: 1.5rem;
-}
-
-.download-btn {
-  display: inline-block;
-  background-color: #646cff;
-  color: white;
-  padding: 0.75rem 1.5rem;
-  font-size: 1rem;
-  font-weight: 600;
-  border-radius: 8px;
   text-decoration: none;
-  transition: background-color 0.25s, transform 0.1s;
+  gap: 9px;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  transition: background .16s, color .16s, box-shadow .16s;
 }
-
-.download-btn:hover {
-  background-color: #535bf2;
+button:disabled { opacity: .6; cursor: default }
+button:focus-visible, a:focus-visible { outline: 3px solid #345bd3; outline-offset: 2px }
+svg { width: 20px; height: 20px; flex: none; stroke-width: 1.8 }
+h1, h2, .brand { color: var(--ink); letter-spacing: -.04em; font-weight: 790; line-height: 1.2 }
+h1 { font-size: 32px }
+h2 { font-size: 24px }
+p { color: var(--muted); line-height: 1.55 }
+.primary, .secondary, .outline {
+  border-radius: 9px;
+  padding: 0 18px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 650;
 }
-
-.download-btn:active {
-  transform: scale(0.98);
+.primary { color: white; background: var(--orange); box-shadow: 0 2px 4px #a5370010 }
+.primary:hover:not(:disabled) { background: #df4700 }
+.secondary { border: 1px solid var(--line) }
+.secondary:hover { background: #f4f6fb }
+.primary.danger { background: var(--red) }
+.outline { color: #db4700; border: 1px solid var(--orange); background: white }
+.outline:hover { background: #fff0e7 }
+.icon { color: var(--muted); width: 36px; height: 36px; border-radius: 8px; flex: none }
+.icon:hover { color: var(--ink); background: #eef2f7 }
+.error { font-size: 14px; margin: 14px 0 0; color: var(--red); line-height: 1.5 }
+.error button { text-decoration: underline }
+.field { display: block; font-weight: 650; font-size: 15px }
+.field + .field { margin-top: 20px }
+.input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #cbd2de;
+  color: #465064;
+  border-radius: 9px;
+  padding: 0 14px;
+  height: 48px;
+  background: white;
+  font-size: 15px;
+  font-weight: 400;
+  box-shadow: 0 1px 2px #10182806;
+}
+.field .input { margin-top: 8px }
+.input:focus-within { border-color: #fa6918; box-shadow: 0 0 0 3px #fe690f1a }
+.input input { min-width: 0; width: 100%; height: 90%; padding: 0; border: none; outline: none; background: transparent; color: var(--ink) }
+.input input::placeholder { color: #737e91 }
+.input .icon { margin-right: -7px }
+.submit { width: 100%; min-height: 50px; margin-top: 25px; font-size: 17px; font-weight: 700 }
+.submit svg { width: 22px; height: 22px; stroke-width: 2 }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important }
 }
