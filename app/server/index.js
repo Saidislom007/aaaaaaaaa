@@ -7,17 +7,21 @@ const env = process.env
 const dev = process.argv.includes('--dev')
 const production = Boolean(env.RENDER) || env.NODE_ENV === 'production'
 const fields = ['R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']
-const remote = production || fields.some(field => env[field])
+const remote = fields.some(field => env[field])
+const temporary = production && !remote && env.ZIPBOX_TEMPORARY_STORAGE === 'true'
 if (production && dev) throw Error('Production uchun npm start ishlating.')
-if (remote && fields.some(field => !env[field])) throw Error('R2 sozlamalari to‘liq emas. README.md ni ko‘ring.')
-if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 12) {
-  throw Error('ADMIN_PASSWORD kamida 12 belgidan iborat bo‘lsin. app/.env.example ni ko‘ring.')
+if ((production || remote) && !temporary && fields.some(field => !env[field])) {
+  throw Error('R2 sozlamalari to‘liq emas. README.md ni ko‘ring.')
+}
+const minAdminLength = remote ? 12 : 11
+if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minAdminLength) {
+  throw Error(`ADMIN_PASSWORD kamida ${minAdminLength} belgidan iborat bo‘lsin. app/.env.example ni ko‘ring.`)
 }
 
 const app = await createApp({
   store: remote ? r2Store(env) : diskStore(resolve('../.zipbox')),
   adminPassword: env.ADMIN_PASSWORD,
-  secure: production, dev,
+  secure: production, dev, temporary,
   quota: Number(env.STORAGE_LIMIT_MB || 9000) * 1_000_000,
 })
 if (dev) {
@@ -30,5 +34,6 @@ if (dev) {
 }
 const port = Number(env.PORT || 5173)
 const host = production ? '0.0.0.0' : '127.0.0.1'
-const server = app.listen(port, host, () => console.log(`ZipBox http://${host}:${port} (${remote ? 'R2' : 'local'})`))
+const storage = remote ? 'R2' : temporary ? 'temporary' : 'local'
+const server = app.listen(port, host, () => console.log(`ZipBox http://${host}:${port} (${storage})`))
 server.requestTimeout = 15 * 60_000

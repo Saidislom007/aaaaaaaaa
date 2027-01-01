@@ -10,11 +10,11 @@ import { diskStore } from './storage.js'
 
 const emptyZip = Buffer.from('504b0506' + '00'.repeat(18), 'hex')
 
-async function setup(t, quota) {
+async function setup(t, quota, temporary = false) {
   const root = await mkdtemp(join(tmpdir(), 'zipbox-test-'))
   const store = diskStore(root)
   const adminPassword = randomUUID()
-  const app = await createApp({ store, adminPassword, quota })
+  const app = await createApp({ store, adminPassword, quota, temporary })
   const server = app.listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))
   t.after(async () => {
@@ -38,6 +38,13 @@ async function setup(t, quota) {
   return { api, login, store, admin: await login('admin', adminPassword) }
 }
 
+test('temporary storage is disclosed in both dashboard tabs', async t => {
+  const { api, admin } = await setup(t, undefined, true)
+  for (const tab of ['files', 'users']) {
+    assert.equal((await (await api(tab, admin)).json()).temporary, true)
+  }
+})
+
 test('admin creates a user, credentials stay private and reset revokes old sessions', async t => {
   const { api, admin, login, store } = await setup(t)
   const data = { login: 'Sarvar', password: randomUUID() }
@@ -50,6 +57,7 @@ test('admin creates a user, credentials stay private and reset revokes old sessi
   assert.equal((await api('users', user)).status, 403)
   assert.equal((await api('users', user, data)).status, 403)
   const list = await (await api('users?q=AR', admin)).json()
+  assert.equal(list.temporary, false)
   assert.equal(list.rows[0].name, 'sarvar')
   assert.deepEqual(Object.keys(list.rows[0]).sort(), ['date', 'name'])
   const newPassword = randomUUID()

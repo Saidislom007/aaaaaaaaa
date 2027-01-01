@@ -46,6 +46,7 @@ nav button:hover { color: #de4900 }
 .account span::after { content: ''; border-right: 1px solid var(--line); margin-left: 22px }
 .account button { margin-right: -7px }
 .workspace { padding: 38px 0 80px }
+.storage-warning { background: #fff5e6; color: #793600; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; line-height: 1.5 }
 .title, .tools { justify-content: space-between; gap: 16px; flex-wrap: wrap }
 .title { margin-bottom: 24px }
 .drop {

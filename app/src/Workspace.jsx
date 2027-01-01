@@ -121,11 +121,14 @@ export default function Workspace({ tab, Credentials }) {
     setQuery({ ...query, sort, order, page: 1 })
   }
   return <main className="workspace">
+    {result?.temporary && <p role="status" className="storage-warning">
+      <strong>Vaqtinchalik saqlash.</strong> Server uyquga ketganda yoki qayta ishga tushganda ZIP fayllar va yangi foydalanuvchi hisoblari o‘chadi. Fayllaringiz nusxasini saqlang.
+    </p>}
     <div className="title">
       <h1>{users ? 'Foydalanuvchilar' : 'Fayllarim'}</h1>
-      {users && <button className="primary" onClick={() => setModal({})}><Plus/>Yangi foydalanuvchi</button>}
+      {users && result && <button className="primary" onClick={() => setModal({})}><Plus/>Yangi foydalanuvchi</button>}
     </div>
-    {!users && <Uploader refresh={refresh}/>}
+    {!users && result && <Uploader refresh={refresh}/>}
     <div className="tools">
       <label className="input"><Search/>
         <input type="search" value={query.q} aria-label="Qidirish"

@@ -28,7 +28,9 @@ Admin boshqa foydalanuvchilarning fayllarini panel orqali ko‘ra olmaydi. Admin
 | `R2_ACCESS_KEY_ID` | R2 Access Key ID |
 | `R2_SECRET_ACCESS_KEY` | R2 Secret Access Key |
 
-Render’da qo‘lda sozlash uchun **Web Service**, **Node**, **Free**, Root Directory `app`, Build Command `npm ci --include=dev && npm run build`, Start Command `npm start`, Health Check Path `/health`, `NODE_VERSION=24`, `NODE_ENV=production` ni kiriting. Render `PORT` ni beradi. R2 sozlamalari bo‘lmasa server Render’da ishga tushmaydi.
+Render’da qo‘lda sozlash uchun **Web Service**, **Node**, **Free**, Root Directory `app`, Build Command `npm ci --include=dev && npm run build`, Start Command `npm start`, Health Check Path `/health`, `NODE_VERSION=24`, `NODE_ENV=production` ni kiriting. Render `PORT` ni beradi. Agar domen alohida Static Site xizmatida qolsa, `/api/*` so‘rovlarini Web Service manzilidagi `/api/*` ga Rewrite qiling.
+
+**Vaqtinchalik sinov.** R2 ulanmagan bo‘lsa, Render’da faqat `ZIPBOX_TEMPORARY_STORAGE=true` bilan ishga tushirish mumkin. Bunda admin paroli kamida 11 belgi bo‘lsin. Server uyquga ketganda yoki qayta ishga tushganda yangi hisoblar, sessiyalar va fayllar o‘chadi. Admin paroli Render sozlamalarida qoladi. Doimiy saqlash uchun avval fayllarni yuklab oling, keyin yuqoridagi R2 qiymatlarini kiriting, kamida 12 belgili admin paroli qo‘ying va vaqtinchalik rejimni o‘chiring. Ma’lumotlar avtomatik ko‘chmaydi.
 
 **Tekshirish.** Saytning HTTPS manzilida sinov hisobi yarating, kichik ZIP yuklang. Xizmatni qayta ishga tushirib, o‘sha hisobda arxivni yuklab oling. `/health` server ishlayotganini bildiradi. R2 huquqlarini tekshirish uchun haqiqiy yuklash kerak.
 
@@ -49,7 +51,7 @@ npm.cmd ci
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-`app/.env` ichida `ADMIN_PASSWORD` qiymatini belgilang. Lokal rejim uchun R2 qatorlarini bo‘sh qoldiring. So‘ng `npm.cmd run dev` ni bajaring va [ZipBox](http://127.0.0.1:5173) ni oching. Ma’lumotlar loyiha ildizidagi `.zipbox/` ichida saqlanadi. Lokal server faqat shu kompyuterdan ochiladi.
+`app/.env` ichida `ADMIN_PASSWORD` qiymatini belgilang. Lokal disk bilan ishlaganda parol kamida 11 belgidan, R2 ishlatilganda kamida 12 belgidan iborat bo‘lsin. Lokal rejim uchun R2 qatorlarini bo‘sh qoldiring. So‘ng `npm.cmd run dev` ni bajaring va [ZipBox](http://127.0.0.1:5173) ni oching. Ma’lumotlar loyiha ildizidagi `.zipbox/` ichida saqlanadi. Lokal server faqat shu kompyuterdan ochiladi.
 
 ```powershell
 npm.cmd run lint

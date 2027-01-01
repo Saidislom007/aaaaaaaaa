@@ -76,7 +76,7 @@ function pageOf(req, rows, fields) {
   return { rows: filtered.slice((page - 1) * 12, page * 12), page, pages }
 }
 
-export async function createApp({ store, adminPassword, secure = false, dev = false, quota = 9_000_000_000 }) {
+export async function createApp({ store, adminPassword, secure = false, dev = false, temporary = false, quota = 9_000_000_000 }) {
   if (!Number.isSafeInteger(quota) || quota < 1) throw Error('STORAGE_LIMIT_MB noto‘g‘ri')
   const admin = await credentials(adminPassword)
   const account = login => login === 'admin' ? admin : store.read(userKey(login))
@@ -156,7 +156,7 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
   })
   api.get('/users', async (req, res) => {
     const users = (await store.list('users/')).map(({ key, date }) => ({ name: key.slice(8, -5), date }))
-    res.json(pageOf(req, users, ['name', 'date']))
+    res.json({ ...pageOf(req, users, ['name', 'date']), temporary })
   })
   api.post('/users', async (req, res) => {
     const login = loginName(req.body?.login)
@@ -180,7 +180,7 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       const id = key.slice(prefix.length)
       return { id, date, size, name: Buffer.from(id.slice(37), 'base64url').toString() }
     })
-    res.json(pageOf(req, rows, ['name', 'date', 'size']))
+    res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary })
   })
 
   // Serialize quota checks and commits on the single free Render instance.
