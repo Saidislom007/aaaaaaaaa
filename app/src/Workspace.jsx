@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, CloudUpload, Download, KeyRound,
-  Plus, Search, Trash2, UserRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight, CircleHelp,
+  CloudUpload, Download, KeyRound, Monitor, Plus, Search, Send, Trash2, UserRound, X } from 'lucide-react'
 import { request, upload } from './api'
 import { uploadParts } from './uploadParts'
 
@@ -69,6 +69,32 @@ function Modal({ title, close, children }) {
   </dialog>
 }
 
+function TelegramShortcut() {
+  const [showHelp, setShowHelp] = useState(false)
+  const label = 'Telegram’ga kirish'
+  return <>
+    <div className="telegram-shortcut">
+      <a href="https://web.telegram.org/k/" target="_blank" rel="noopener noreferrer"
+        aria-label="Telegram Web’ni yangi oynada ochish">
+        <Send aria-hidden="true"/>Telegram Web<ArrowUpRight aria-hidden="true"/>
+      </a>
+      <button type="button" aria-haspopup="dialog" aria-label={label} title={label}
+        onClick={() => setShowHelp(true)}><CircleHelp aria-hidden="true"/></button>
+    </div>
+    {showHelp && <Modal title={label} close={() => setShowHelp(false)}>
+      <div className="telegram-help">
+        <p>Telegram Web alohida oynada ochiladi. Shu brauzerda Telegram sessiyangiz faol bo‘lsa, chatlaringiz darhol ochiladi.</p>
+        <h3><KeyRound aria-hidden="true"/>Passkey bilan kirish</h3>
+        <p>Telegram’da <strong>Sozlamalar → Maxfiylik va xavfsizlik → Passkeys</strong> bo‘limidan kirish kalitini yarating. Keyin qo‘llab-quvvatlanadigan qurilmalarda PIN yoki biometrika bilan kirishingiz mumkin.</p>
+        <p>ZipBox Telegram xabarlaringizni o‘qimaydi. Kirish kodini faqat Telegram’da kiriting.</p>
+        <a className="secondary" href="https://desktop.telegram.org/" target="_blank" rel="noopener noreferrer">
+          <Monitor aria-hidden="true"/>Telegram Desktop<ArrowUpRight aria-hidden="true"/>
+        </a>
+      </div>
+    </Modal>}
+  </>
+}
+
 function DeleteForm({ file, refresh, close }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -131,6 +157,7 @@ export default function Workspace({ tab, Credentials }) {
     </p>}
     <div className="title">
       <h1>{users ? 'Foydalanuvchilar' : 'Fayllarim'}</h1>
+      {!users && <TelegramShortcut/>}
       {users && result && <button className="primary" onClick={() => setModal({})}><Plus/>Yangi foydalanuvchi</button>}
     </div>
     {!users && result && <Uploader refresh={refresh} storage={result}/>}
