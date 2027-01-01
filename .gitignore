@@ -1,3 +1,5 @@
 .env
 /.zipbox/
 /ZipBox-Render.zip
+client_secret*.json
+credentials.json

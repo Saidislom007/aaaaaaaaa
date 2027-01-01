@@ -11,7 +11,16 @@ Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chira
 
 Admin boshqa foydalanuvchilarning fayllarini panel orqali ko‘ra olmaydi. Admin hisob parolini yangilay oladi. Eski parol va sessiyalar shunda ishlamaydi. Loginni boshqa odamga qayta bermang, hisobdagi arxivlar o‘sha login bilan qoladi.
 
-## Render Free’ga joylash
+## Google Drive bilan ishlash
+
+ZipBox bitta Google hisobida o‘zi yaratgan yopiq papkaga ZIP fayllar va hisob yozuvlarini (parol xeshlari bilan) saqlaydi. Saytda har kim faqat o‘z arxivlarini ko‘radi. Google Drive egasi papkadagi barcha fayllarni ko‘ra oladi. Papkani ulashmang, ichidagi fayllarni qo‘lda o‘zgartirmang. Sessiyalar serverda qoladi. Server qayta ishga tushsa, qayta kirish kerak bo‘lishi mumkin.
+
+1. [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com) loyihasida Drive API’ni yoqing. [Google Auth Platform](https://console.cloud.google.com/auth/clients) orqali **Desktop app** OAuth mijozini yarating. Shaxsiy Gmail uchun **External** ni tanlang. **Testing** rejimida hisobingizni test foydalanuvchilariga qo‘shing. [Bu rejimda ruxsat 7 kunda tugaydi](https://developers.google.com/identity/protocols/oauth2#expiration). Doimiy ish uchun **Audience → In production** rejimiga o‘tgach ruxsatni yangilang.
+2. Yuklangan mijoz JSON faylini loyiha ildizidagi `.zipbox/google-client.json` sifatida saqlang. `app` papkasida `npm.cmd ci` va `npm.cmd run drive:connect` buyruqlarini bajaring. Chiqqan lokal havolani shu kompyuterda oching. Faqat [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) ruxsati so‘raladi. Qayta ulashda avvalgi `.zipbox/drive.json` saqlansa, dastur o‘sha papkani tekshiradi.
+3. Sozlash vositasi tayyorlagan `.zipbox/drive.json` ichidagi bir qatorli JSON matnini Render **Web Service** uchun `ZIPBOX_DRIVE` maxfiy muhit o‘zgaruvchisiga qo‘ying. Uni statik saytga, Git’ga yoki chatga yubormang. `ADMIN_PASSWORD` uchun kuchli parol ishlating. `STORAGE_LIMIT_MB` qiymatini Drive’dagi bo‘sh joyga moslang. R2 qiymatlarini va `ZIPBOX_TEMPORARY_STORAGE` ni olib tashlang. Quyidagi Blueprint R2 uchun mo‘ljallangan.
+4. Saqlash usulini o‘zgartirishdan oldin har bir foydalanuvchi o‘z fayllarini yuklab olsin. Avvalgi hisoblar va arxivlar avtomatik ko‘chmaydi. O‘tishdan so‘ng kichik ZIP fayl yuklang, server qayta ishga tushgach, tizimga qayta kirib faylni tekshiring.
+
+## Render Free’ga R2 bilan joylash
 
 [Bepul Render serverining lokal diski](https://render.com/docs/free) qayta ishga tushganda yoki uyquga ketganda tozalanadi. Shu sababli Render’da hisoblar, parol xeshlari, sessiyalar va ZIP fayllar yopiq Cloudflare R2 omborida turadi. Lokal fayllar Render’ga avtomatik ko‘chmaydi.
 
@@ -30,7 +39,7 @@ Admin boshqa foydalanuvchilarning fayllarini panel orqali ko‘ra olmaydi. Admin
 
 Render’da qo‘lda sozlash uchun **Web Service**, **Node**, **Free**, Root Directory `app`, Build Command `npm ci --include=dev && npm run build`, Start Command `npm start`, Health Check Path `/health`, `NODE_VERSION=24`, `NODE_ENV=production` ni kiriting. Render `PORT` ni beradi. Agar domen alohida Static Site xizmatida qolsa, `/api/*` so‘rovlarini Web Service manzilidagi `/api/*` ga Rewrite qiling.
 
-**Vaqtinchalik sinov.** R2 ulanmagan bo‘lsa, Render’da faqat `ZIPBOX_TEMPORARY_STORAGE=true` bilan ishga tushirish mumkin. Bunda admin paroli kamida 11 belgi bo‘lsin. Server uyquga ketganda yoki qayta ishga tushganda yangi hisoblar, sessiyalar va fayllar o‘chadi. Admin paroli Render sozlamalarida qoladi. Doimiy saqlash uchun avval fayllarni yuklab oling, keyin yuqoridagi R2 qiymatlarini kiriting, kamida 12 belgili admin paroli qo‘ying va vaqtinchalik rejimni o‘chiring. Ma’lumotlar avtomatik ko‘chmaydi.
+**Vaqtinchalik sinov.** Google Drive yoki R2 ulanmagan bo‘lsa, Render’da faqat `ZIPBOX_TEMPORARY_STORAGE=true` bilan ishga tushirish mumkin. Bunda admin paroli kamida 11 belgi bo‘lsin. Server uyquga ketganda yoki qayta ishga tushganda yangi hisoblar, sessiyalar va fayllar o‘chadi. Admin paroli Render sozlamalarida qoladi.
 
 **Tekshirish.** Saytning HTTPS manzilida sinov hisobi yarating, kichik ZIP yuklang. Xizmatni qayta ishga tushirib, o‘sha hisobda arxivni yuklab oling. `/health` server ishlayotganini bildiradi. R2 huquqlarini tekshirish uchun haqiqiy yuklash kerak.
 

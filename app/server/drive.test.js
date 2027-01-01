@@ -1,0 +1,169 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { createApp } from './api.js'
+import { diskStore } from './storage.js'
+import { driveStore } from './drive.js'
+
+function fakeDrive() {
+  const entries = new Map()
+  const uploads = new Map()
+  const folder = { id: 'folder', ownedByMe: true, shared: false, trashed: false,
+    appProperties: { zipbox: 'alphadev-zipbox-v1' }, mimeType: 'application/vnd.google-apps.folder' }
+  async function request(url, { method = 'GET', body, headers } = {}) {
+    const { pathname, searchParams } = new URL(url)
+    const id = pathname.split('/').at(-1)
+    if (id === folder.id) return Response.json(folder)
+    if (searchParams.has('q')) {
+      const query = searchParams.get('q')
+      assert.match(query, /'folder' in parents and trashed = false/)
+      const props = [...query.matchAll(/key='(\w+)' and value='([^']+)'/g)]
+      assert.ok(props.length)
+      const matches = [...entries.values()].filter(({ file }) =>
+        props.every(([, key, value]) => file.appProperties[key] === value))
+      const start = Number(searchParams.get('pageToken') || 0)
+      return Response.json({
+        files: matches.slice(start, start + 1).map(e => e.file),
+        nextPageToken: start + 1 < matches.length ? String(start + 1) : undefined,
+      })
+    }
+    if (method === 'POST') {
+      assert.equal(searchParams.get('uploadType'), 'resumable')
+      const file = JSON.parse(body)
+      assert.deepEqual(file.parents, ['folder'])
+      const uploadId = randomUUID()
+      uploads.set(uploadId, { ...file, id: uploadId, size: headers['X-Upload-Content-Length'],
+        ownedByMe: true, shared: false, modifiedTime: new Date().toISOString() })
+      return new Response(null, { headers: { location: 'https://www.googleapis.com/upload/drive/v3/files/' + uploadId } })
+    }
+    if (method === 'PUT') {
+      const file = uploads.get(id)
+      const data = Buffer.from(await new Response(body).arrayBuffer())
+      assert.equal(String(data.length), file.size)
+      uploads.delete(id)
+      entries.set(id, { data, file })
+      return Response.json(file)
+    }
+    const entry = entries.get(id)
+    assert.ok(entry)
+    if (method === 'PATCH') {
+      assert.equal(searchParams.get('uploadType'), 'media')
+      entry.data = Buffer.from(body)
+      return Response.json(entry.file)
+    }
+    if (method === 'DELETE') {
+      entries.delete(id)
+      return new Response(null, { status: 204 })
+    }
+    assert.equal(searchParams.get('alt'), 'media')
+    return new Response(entry.data)
+  }
+  return { request, entries, folder }
+}
+
+async function start(t, drive, adminPassword) {
+  const root = await mkdtemp(join(tmpdir(), 'zipbox-drive-'))
+  const store = await driveStore('folder', diskStore(root), drive.request)
+  const server = (await createApp({ store, adminPassword })).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    server.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const api = (path, cookie = '', body, method = body ? 'POST' : 'GET') => {
+    const zip = Buffer.isBuffer(body)
+    return fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
+      method, headers: { cookie, 'X-ZipBox': '1', 'Content-Type': zip ? 'application/zip' : 'application/json' },
+      body: zip ? body : JSON.stringify(body),
+    })
+  }
+  const login = async user => {
+    const res = await api('login', '', user)
+    assert.equal(res.status, 200)
+    return res.headers.get('set-cookie').split(';')[0]
+  }
+  return { api, login, admin: await login({ login: 'admin', password: adminPassword }), server }
+}
+
+test('Drive adapter preserves accounts and ZIPs after a cold start, not session cookies', async t => {
+  const drive = fakeDrive()
+  const password = randomUUID()
+  const user = { login: 'sarvar', password: randomUUID() }
+  const first = await start(t, drive, password)
+  const creates = await Promise.all([1, 2].map(() => first.api('users', first.admin, user)))
+  assert.deepEqual(creates.map(r => r.status).sort(), [201, 409])
+  assert.equal(drive.entries.size, 1)
+  assert.ok(![...drive.entries.values()][0].data.toString().includes(user.password))
+  const cookie = await first.login(user)
+  const zip = Buffer.from('504b0506' + '00'.repeat(18), 'hex')
+  for (const name of ['test.zip', 'Arxiv №2.zip']) {
+    assert.equal((await first.api('files?name=' + encodeURIComponent(name), cookie, zip)).status, 201)
+  }
+  first.server.close()
+  const { api, login, admin } = await start(t, drive, password)
+  assert.equal((await api('files', cookie)).status, 401)
+  const fresh = await login(user)
+  const { rows, temporary } = await (await api('files', fresh)).json()
+  assert.equal(temporary, false)
+  assert.deepEqual(rows.map(f => f.name).sort(), ['Arxiv №2.zip', 'test.zip'])
+  const path = 'files/' + rows[0].id
+  assert.equal((await api(path, admin)).status, 404)
+  assert.equal((await api(path, admin, undefined, 'DELETE')).status, 204)
+  assert.deepEqual(Buffer.from(await (await api(path, fresh)).arrayBuffer()), zip)
+  assert.equal((await api(path, fresh, undefined, 'DELETE')).status, 204)
+  assert.equal((await api(path, fresh)).status, 404)
+  const reset = { ...user, reset: true, password: randomUUID() }
+  assert.equal((await api('users', admin, reset)).status, 200)
+  assert.equal((await api('files', fresh)).status, 401)
+  assert.equal((await api('login', '', user)).status, 401)
+  assert.equal((await (await api('files', await login(reset))).json()).rows.length, 1)
+})
+
+test('Drive rejects shared, trashed or unrelated storage folders', async () => {
+  for (const patch of [{ shared: true }, { trashed: true }, { ownedByMe: false }, { appProperties: {} }]) {
+    const drive = fakeDrive()
+    Object.assign(drive.folder, patch)
+    await assert.rejects(driveStore('folder', null, drive.request), /shaxsiy/)
+  }
+})
+
+test('local OAuth uses only drive.file, checks state and handles denied consent', { timeout: 10000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'zipbox-auth-'))
+  const cwd = join(root, 'app')
+  await mkdir(cwd)
+  const client = join(root, 'test.json')
+  const installed = { client_id: 'test.apps.googleusercontent.com', client_secret: randomUUID() }
+  await writeFile(client, JSON.stringify({ installed }))
+  const proc = spawn(process.execPath, [join(import.meta.dirname, 'connect-drive.js'), client],
+    { cwd, windowsHide: true })
+  t.after(async () => {
+    if (proc.exitCode === null) proc.kill()
+    await rm(root, { recursive: true, force: true })
+  })
+  const done = once(proc, 'exit')
+  const [line] = await once(proc.stdout, 'data')
+  const url = new URL(line.toString().trim().split(' ').at(-1))
+  assert.equal(url.hostname, '127.0.0.1')
+  const start = await fetch(url, { redirect: 'manual' })
+  const google = new URL(start.headers.get('location'))
+  assert.equal(google.origin, 'https://accounts.google.com')
+  const params = google.searchParams
+  assert.equal(params.get('scope'), 'https://www.googleapis.com/auth/drive.file')
+  assert.equal(params.get('access_type'), 'offline')
+  assert.equal(params.get('code_challenge_method'), 'S256')
+  assert.ok(params.get('code_challenge'))
+  assert.ok(!google.href.includes(installed.client_secret))
+  const callback = new URL(params.get('redirect_uri'))
+  assert.equal(callback.origin, url.origin)
+  callback.searchParams.set('error', 'access_denied')
+  callback.searchParams.set('state', 'wrong')
+  assert.equal((await fetch(callback)).status, 400)
+  callback.searchParams.set('state', params.get('state'))
+  assert.equal((await fetch(callback)).status, 400)
+  assert.equal((await done)[0], 1)
+})
