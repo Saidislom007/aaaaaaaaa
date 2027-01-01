@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile, rename, link, rm, stat, copyFile }
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
-  S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command,
+  HeadObjectCommand, S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command,
 } from '@aws-sdk/client-s3'
 
 export const missing = e => e.code === 'ENOENT' || e.name === 'NoSuchKey'
@@ -56,6 +56,9 @@ export function diskStore(root) {
         await rm(temp, { force: true })
       }
     },
+    async archive(key) {
+      return { path: path(key) }
+    },
     async open(key) {
       const { size } = await stat(path(key))
       return { body: createReadStream(path(key)), size }
@@ -97,6 +100,13 @@ export function r2Store(env) {
     save: (Key, source, size) => send(PutObjectCommand, {
       Key, Body: createReadStream(source), ContentLength: size, ContentType: 'application/zip',
     }),
+    async archive(Key) {
+      const { ContentLength: size } = await send(HeadObjectCommand, { Key })
+      return { size, async range(start, end) {
+        const { Body } = await send(GetObjectCommand, { Key, Range: 'bytes=' + start + '-' + (end - 1) })
+        return Buffer.from(await Body.transformToByteArray())
+      } }
+    },
     async open(Key) {
       const result = await get(Key)
       return { body: result.Body, size: result.ContentLength }

@@ -9,11 +9,12 @@ import express from 'express'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
-import { checkName, installUploads, partSize, validateArchive } from './uploads.js'
+import { checkName, installUploads, partSize, previewArchive, validateArchive } from './uploads.js'
+import { notifications } from './notifications.js'
 import { duplicate, missing } from './storage.js'
 
 import { enabled, fail, fileName, filePrefix, download, installDownloads, installLibrary,
-  libraryFor, removeLinks, serializedByKey } from './library.js'
+  libraryFor, serializedByKey } from './library.js'
 
 const derive = promisify(scrypt)
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -62,7 +63,7 @@ function pageOf(req, rows, fields) {
   return { rows: filtered.slice((page - 1) * 12, page * 12), page, pages }
 }
 
-export async function createApp({ store, adminPassword, secure = false, dev = false, temporary = false, quota = 10_000_000_000 }) {
+export async function createApp({ store, adminPassword, bot = null, secure = false, dev = false, temporary = false, quota = 10_000_000_000 }) {
   if (!Number.isSafeInteger(quota) || quota < 1) throw Error('STORAGE_LIMIT_MB noto‘g‘ri')
   const admin = await credentials(adminPassword)
   const account = login => login === 'admin' ? admin : store.read(userKey(login))
@@ -95,6 +96,8 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
 
   const serialize = serializedByKey()
   const library = libraryFor(store)
+  const notify = notifications(bot, library, cookie)
+  app.locals.sweepTrash = library.sweep
   // Only persist explicitly remembered sessions. Bind each random token to the
   // current credentials so password resets also invalidate sessions after sleep.
   const rememberKey = (token, login, user) => createHmac('sha256', token)
@@ -132,6 +135,7 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       })
     } else await store.write(sessionKey(token), { login, version: user.version, expires })
     res.cookie('zipbox', token, remember ? { ...cookie, maxAge: ttl } : cookie)
+    await notify.login(login, req, res)
     res.json({ login, admin: login === 'admin' })
   })
 
@@ -179,6 +183,8 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
   })
   api.get('/me', (req, res) => res.json({ login: req.login, admin: req.login === 'admin' }))
 
+  notify.install(api)
+
   api.use('/users', (req, res, next) => {
     if (req.login !== 'admin') fail(403, 'Faqat admin uchun.')
     next()
@@ -198,7 +204,10 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       const { limit = null, blocked = false, expiresAt = null, lastLogin = null } = await account(row.name)
       Object.assign(row, { limit, blocked, expiresAt, lastLogin })
     }))
-    res.json({ ...page, temporary, quota, used, totalUsers: users.length, totalFiles: files.length })
+    const usage = users.map(({ name, used }) => ({ name, used }))
+    usage.push({ name: 'admin', used: used - usage.reduce((sum, user) => sum + user.used, 0) })
+    const leaders = usage.filter(row => row.used).sort((a, b) => b.used - a.used).slice(0, 5)
+    res.json({ ...page, temporary, quota, used, leaders, totalUsers: users.length, totalFiles: files.length })
   })
   api.post('/users/settings', async (req, res) => {
     const login = loginName(req.body?.login)
@@ -234,10 +243,13 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     res.status(reset ? 200 : 201).json({ login })
   })
 
-  const uploads = installUploads(api, store, quota, { account, library })
+  const uploads = installUploads(api, store, quota, { account, library, notify })
   api.get('/files', async (req, res) => {
     const prefix = filePrefix(req.login)
-    const [files, data] = await Promise.all([store.list('files/'), req.library || library.read(req.login)])
+    const [all, previous] = await Promise.all([store.list('files/'), req.library || library.read(req.login)])
+    const data = await library.purgeExpired(req.login, previous)
+    const files = previous === data ? all : await store.list('files/')
+    const trash = req.query.trash === '1'
     const used = files.reduce((sum, entry) => sum + entry.size, 0)
     const own = files.filter(({ key }) => key.startsWith(prefix))
     const ownUsed = own.reduce((sum, entry) => sum + entry.size, 0)
@@ -248,14 +260,17 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       .map(link => [link.id, link.expires]))
     const folders = data.folders.map(folder => ({ ...folder, count: 0 }))
     const byId = new Map(folders.map(folder => [folder.id, folder]))
+    let trashCount = 0
     const rows = own.map(({ key, date, size }) => {
       const id = key.slice(prefix.length)
       const folder = byId.get(data.placements[id])
-      if (folder) folder.count++
-      return { id, date, size, name: fileName(id), folder: folder?.id || '', shareUntil: shares.get(id) }
-    }).filter(row => !req.query.folder || row.folder === req.query.folder)
+      const until = data.trash?.[id]
+      if (until) trashCount++
+      else if (folder) folder.count++
+      return { id, date, size, until, name: fileName(id), folder: folder?.id || '', shareUntil: shares.get(id) }
+    }).filter(row => trash ? row.until : !row.until && (!req.query.folder || row.folder === req.query.folder))
     res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary, quota, available,
-      limit, ownUsed, folders, count: own.length,
+      limit, ownUsed, folders, count: own.length - trashCount, trashCount,
       partSize: store.beginUpload ? partSize : null })
   })
 
@@ -285,21 +300,11 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     req.fileKey = filePrefix(req.login) + id
     next()
   })
-  installLibrary(api, { store, library, hashPassword })
-  api.get('/files/:id', (req, res) => download(store, req.login, req.params.id, res))
-  api.delete('/files/:id', async (req, res) => {
-    await store.remove(req.fileKey)
-    const id = req.params.id
-    const data = await library.read(req.login)
-    if (data.placements[id] || Object.values(data.links).some(link => link.id === id)) {
-      await library.update(req.login, current => {
-        delete current.placements[id]
-        removeLinks(current, id)
-      })
-    }
-    audit(req.login, 'delete-file', req.params.id.slice(0, 36))
-    res.sendStatus(204)
+  installLibrary(api, { store, library, hashPassword, audit })
+  api.get('/files/:id/preview', async (req, res) => {
+    res.json(await previewArchive(await store.archive(req.fileKey), req.query.page))
   })
+  api.get('/files/:id', (req, res) => download(store, req.login, req.params.id, res))
   api.use((req, res) => res.status(404).json({ error: 'Topilmadi.' }))
   api.use((e, req, res, next) => {
     if (res.headersSent) return next(e)

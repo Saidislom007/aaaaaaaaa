@@ -199,6 +199,9 @@ test('Drive chunks reserve shared space, enforce ownership, validate and publish
   }
   const { id } = await (await waitForCheck(path)).json()
   assert.ok(id)
+  const preview = await (await api('files/' + id + '/preview', admin)).json()
+  assert.equal(preview.entries[0].size, partSize)
+  assert.equal(preview.entries[0].name, 'x')
   assert.equal((await (await api('files', other)).json()).rows.length, 0)
   assert.equal((await (await api('files', admin)).json()).available, quota - zip.length)
   const broken = 'uploads/' + (await (await begin(35)).json()).token

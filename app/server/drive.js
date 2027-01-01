@@ -143,6 +143,17 @@ export async function driveStore(folderId, sessions, request) {
     if (!validId(result.id) || Number(result.size) !== size) invalid()
   }
 
+  async function readRange(id, start, end) {
+    const res = await request(files + '/' + id + '?alt=media', {
+      headers: { Range: 'bytes=' + start + '-' + (end - 1) },
+    })
+    if (res.status !== 206 || Number(res.headers.get('content-length')) !== end - start) {
+      await res.body?.cancel()
+      invalid()
+    }
+    return Buffer.from(await res.arrayBuffer())
+  }
+
   // Keep the resumable URL on the server. Only validated uploads become visible to users.
   async function beginUpload(name, login, uuid, size, savedLocation) {
     const location = savedLocation || await initiate(name, { kind: 'pending', login, uuid }, 'application/zip', size)
@@ -177,16 +188,7 @@ export async function driveStore(folderId, sessions, request) {
           return send(0)
         }
       },
-      async range(start, end) {
-        const res = await request(files + '/' + id + '?alt=media', {
-          headers: { Range: 'bytes=' + start + '-' + (end - 1) },
-        })
-        if (res.status !== 206 || Number(res.headers.get('content-length')) !== end - start) {
-          await res.body?.cancel()
-          invalid()
-        }
-        return Buffer.from(await res.arrayBuffer())
-      },
+      range: (start, end) => readRange(id, start, end),
       async publish() {
         const res = await request(files + '/' + id + '?fields=id', {
           method: 'PATCH', ...json({ appProperties: { kind: 'zip', login, uuid } }),
@@ -230,6 +232,7 @@ export async function driveStore(folderId, sessions, request) {
       return work
     },
     list(prefix) {
+      if (prefix === 'library/') return find('library')
       if (prefix === 'users/') return find('user')
       if (prefix === 'files/') return find('zip')
       const match = /^files\/u-([\w.-]+)\/$/.exec(prefix)
@@ -241,6 +244,11 @@ export async function driveStore(folderId, sessions, request) {
       const name = Buffer.from(id.slice(37), 'base64url').toString()
       return create(name, { kind: 'zip', login: owner.slice(2), uuid: id.slice(0, 36) },
         'application/zip', () => createReadStream(path), size)
+    },
+    async archive(key) {
+      const entry = await lookup(key)
+      if (!entry) notFound()
+      return { size: entry.size, range: (start, end) => readRange(entry.id, start, end) }
     },
     async open(key) {
       const entry = await lookup(key)

@@ -44,6 +44,34 @@ class DriveReader extends yauzl.RandomAccessReader {
   }
 }
 
+// Read directory metadata only. Never decompress a member or use its name as a local path.
+export async function previewArchive(source, page) {
+  const perPage = 50
+  const entries = []
+  let zip
+  try {
+    zip = source.path ? await yauzl.openPromise(source.path)
+      : await yauzl.fromRandomAccessReaderPromise(new DriveReader(source, source.size), source.size)
+    const total = zip.entryCount
+    const pages = Math.max(1, Math.ceil(total / perPage))
+    page = Math.min(pages, Math.max(1, parseInt(page, 10) || 1))
+    let index = 0
+    let work = 0
+    for await (const entry of zip.eachEntry()) {
+      work += 46 + entry.fileNameLength + entry.extraFieldLength + entry.fileCommentLength
+      if (work > 32 * 1024 * 1024 || index > 100000) fail(413, 'Arxiv katalogi ko‘rish uchun juda katta.')
+      if (index++ < (page - 1) * perPage) continue
+      entries.push({ name: entry.fileName.slice(0, 1024), folder: entry.fileName.endsWith('/'),
+        size: entry.uncompressedSize, encrypted: entry.isEncrypted() })
+      if (entries.length === perPage) break
+    }
+    return { entries, total, page, pages }
+  } catch (error) {
+    if (error.public || error.code === 'ENOENT' || error.code?.startsWith?.('DRIVE_')) throw error
+    fail(400, badZip)
+  } finally { zip?.close() }
+}
+
 export async function validateArchive(path, upload, size) {
   let zip
   try {
@@ -60,7 +88,7 @@ export async function validateArchive(path, upload, size) {
   }
 }
 
-export function installUploads(api, store, quota, { account, library }) {
+export function installUploads(api, store, quota, { account, library, notify }) {
   const jobs = new Map()
   let pending = Promise.resolve()
   function serialize(work) {
@@ -82,14 +110,14 @@ export function installUploads(api, store, quota, { account, library }) {
     if (!enabled(user)) fail(403, 'Hisob faol emas.')
     const used = files.reduce((sum, f) => sum + f.size, 0)
     if (used + reserved(exclude) + size > quota) fail(507, full)
-    if (user.limit) {
-      const own = files.filter(f => f.key.startsWith(filePrefix(login))).reduce((sum, f) => sum + f.size, 0)
-      if (own + reserved(exclude, login) + size > user.limit) fail(507, 'Shaxsiy limitda joy yetarli emas.')
-    }
+    const own = files.filter(f => f.key.startsWith(filePrefix(login))).reduce((sum, f) => sum + f.size, 0)
+    if (user.limit && own + reserved(exclude, login) + size > user.limit) fail(507, 'Shaxsiy limitda joy yetarli emas.')
+    return { own, limit: user.limit, used, quota }
   }
   const save = (login, id, path, size) => serialize(async () => {
-    await checkSpace(size, login)
+    const usage = await checkSpace(size, login)
     await store.save(filePrefix(login) + id, path, size)
+    notify.uploaded(login, size, usage)
   })
   if (!store.beginUpload) return { save, reserved }
 
@@ -155,8 +183,9 @@ export function installUploads(api, store, quota, { account, library }) {
     try {
       await validateArchive(null, job.upload, job.size)
       await serialize(async () => {
-        await checkSpace(job.size, job.login, job)
+        const usage = await checkSpace(job.size, job.login, job)
         await job.upload.publish()
+        notify.uploaded(job.login, job.size, usage)
         job.finished = true
       })
     } catch (e) {

@@ -10,11 +10,11 @@ import { diskStore } from './storage.js'
 
 const emptyZip = Buffer.from('504b0506' + '00'.repeat(18), 'hex')
 
-async function setup(t, quota, temporary = false) {
+async function setup(t, quota, temporary = false, bot) {
   const root = await mkdtemp(join(tmpdir(), 'zipbox-test-'))
   const store = diskStore(root)
   const adminPassword = randomUUID()
-  const app = await createApp({ store, adminPassword, quota, temporary })
+  const app = await createApp({ store, adminPassword, quota, temporary, bot })
   const server = app.listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))
   t.after(async () => {
@@ -35,7 +35,7 @@ async function setup(t, quota, temporary = false) {
     assert.match(cookie, /Max-Age=604800/)
     return cookie.split(';')[0]
   }
-  return { api, login, store, admin: await login('admin', adminPassword) }
+  return { api, login, store, app, admin: await login('admin', adminPassword) }
 }
 
 test('temporary storage is disclosed in both dashboard tabs', async t => {
@@ -199,4 +199,79 @@ test('folders and expiring shares respect ownership, password, revocation and on
   await api(path + '/share', owner, undefined, 'DELETE')
   assert.equal((await api(second)).status, 403)
   assert.equal((await api('shared', '', { ...link, ...secret })).status, 403)
+})
+
+test('trash revokes links, protects previews, preserves quota and expires after seven days', async t => {
+  const { api, admin, store, app, login } = await setup(t, 1000)
+  const account = { login: 'other', password: randomUUID() }
+  await api('users', admin, account)
+  const other = await login(account.login, account.password)
+  const { id } = await (await api('files?name=show.zip', admin, zipStream(800))).json()
+  const path = 'files/' + id
+  const trash = 'trash/' + id
+  const info = async (suffix = '') => (await api('files' + suffix, admin)).json()
+  const remove = url => api(url, admin, undefined, 'DELETE')
+  assert.equal((await api(path + '/preview', other)).status, 404)
+  const { entries } = await (await api(path + '/preview', admin)).json()
+  assert.deepEqual(entries, [{ name: 'x', size: 700, encrypted: false, folder: false }])
+  const secret = { password: randomUUID(), hours: 24 }
+  const link = await (await api(path + '/share', admin, secret)).json()
+  assert.equal((await remove(trash)).status, 404)
+  const now = Date.now()
+  assert.equal((await remove(path)).status, 204)
+  assert.equal((await info()).rows.length, 0)
+  const bin = await info('?trash=1')
+  assert.equal(bin.available, 200)
+  assert.equal(bin.trashCount, 1)
+  assert.ok(bin.rows[0].until >= now + 7 * 86400_000)
+  assert.equal((await api(path + '/preview', admin)).status, 404)
+  assert.equal((await api(path + '/share', admin, secret)).status, 404)
+  assert.equal((await api(trash + '/restore', other, {})).status, 410)
+  assert.equal((await api(trash + '/restore', admin, {})).status, 204)
+  assert.equal((await api('shared', '', { ...link, ...secret })).status, 403)
+  assert.equal((await info()).rows.length, 1)
+  await remove(path)
+  const data = await store.read('library/u-admin.json')
+  data.trash[id] = Date.now() - 100
+  await store.write('library/u-admin.json', data)
+  assert.equal((await api(trash + '/restore', admin, {})).status, 410)
+  await app.locals.sweepTrash()
+  assert.equal((await info()).available, 1000)
+  assert.equal((await store.list('files/')).length, 0)
+})
+
+test('Telegram notices require a private opt-in, respect devices and quota, and stop on disconnect', async t => {
+  const messages = []
+  let updates = []
+  const bot = async (method, data) => {
+    if (method === 'getMe') return { username: 'test_bot' }
+    if (method === 'getUpdates') return updates
+    if (method === 'sendMessage') messages.push(data.text)
+  }
+  const { api, admin } = await setup(t, 24, false, bot)
+  const user = { login: 'sample', password: randomUUID() }
+  await api('users', admin, user)
+  const login = async device => (await api('login', device, user)).headers.getSetCookie()
+  const first = await login('')
+  const session = first.find(c => c.startsWith('zipbox=')).split(';')[0]
+  const device = first.find(c => c.startsWith('zipbox_device=')).split(';')[0]
+  const { key } = await (await api('telegram/start', session, {})).json()
+  updates = [{ update_id: 1, message: { chat: { type: 'group', id: 45 }, from: { id: 45 }, text: '/start ' + key } }]
+  const confirm = () => api('telegram/confirm', session + '; ' + device, { key })
+  assert.equal((await confirm()).status, 409)
+  updates[0].message.chat.type = 'private'
+  updates[0].update_id++
+  assert.equal((await confirm()).status, 204)
+  assert.equal((await confirm()).status, 410)
+  await login(device)
+  assert.equal(messages.length, 1)
+  await login('')
+  assert.match(messages[1], /Yangi qurilma/)
+  await api('files?name=x.zip', session, emptyZip)
+  for (let i = 0; i < 50 && messages.length < 4; i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.match(messages[2], /yuklandi/)
+  assert.match(messages[3], /90%/)
+  assert.equal((await api('telegram', session, undefined, 'DELETE')).status, 204)
+  await login('')
+  assert.equal(messages.length, 4)
 })

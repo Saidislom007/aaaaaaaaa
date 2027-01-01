@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import express from 'express'
 import { createApp } from './api.js'
 import { diskStore, r2Store } from './storage.js'
+import { telegramClient } from './notifications.js'
 import { connectDrive } from './drive.js'
 
 const env = process.env
@@ -33,9 +34,16 @@ if (drive) {
 const app = await createApp({
   store,
   adminPassword: env.ADMIN_PASSWORD,
+  bot: telegramClient(env.TELEGRAM_BOT_TOKEN?.trim()),
   secure: production, dev, temporary,
   quota: Number(env.STORAGE_LIMIT_MB || 10000) * 1_000_000,
 })
+async function sweepTrash() {
+  try { await app.locals.sweepTrash() }
+  catch { console.error('ZipBox: trash cleanup deferred') }
+  setTimeout(sweepTrash, 3600_000).unref()
+}
+setTimeout(sweepTrash, 30_000).unref()
 if (dev) {
   const { createServer } = await import('vite')
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'spa' })

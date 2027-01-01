@@ -43,7 +43,27 @@ export function libraryFor(store) {
       return result
     })
   }
-  return { read, update }
+  async function purgeExpired(login, data) {
+    const now = Date.now()
+    if (!Object.values(data.trash || {}).some(until => until <= now)) return data
+    return update(login, async current => {
+      for (const [id, until] of Object.entries(current.trash || {})) {
+        if (until > now || !/^[a-f0-9-]{36}\.[\w-]{1,200}$/.test(id)) continue
+        await store.remove(filePrefix(login) + id)
+        delete current.placements[id]
+        delete current.trash[id]
+        removeLinks(current, id)
+      }
+      return current
+    })
+  }
+  async function sweep() {
+    for (const { key } of await store.list('library/')) {
+      const login = /^library\/u-([a-z0-9_][a-z0-9_.-]{2,31})\.json$/.exec(key)?.[1]
+      if (login) await purgeExpired(login, await read(login))
+    }
+  }
+  return { read, update, purgeExpired, sweep }
 }
 
 export async function download(store, login, id, res) {
@@ -58,7 +78,9 @@ export function installDownloads(api, { store, library, account, compare }) {
   const limit = rateLimit({ windowMs: 15 * 60_000, limit: 20, skipSuccessfulRequests: true,
     message: { error: 'Urinishlar ko‘payib ketdi. 15 daqiqadan so‘ng qayta urining.' } })
   async function current(login, hash) {
-    const link = (await library.read(login)).links[hash]
+    const data = await library.read(login)
+    const link = data.links[hash]
+    if (link && data.trash?.[link.id]) invalidLink()
     if (!link || link.expires <= Date.now() || !enabled(await account(login))) invalidLink()
     return link
   }
@@ -84,7 +106,48 @@ export function installDownloads(api, { store, library, account, compare }) {
   })
 }
 
-export function installLibrary(api, { store, library, hashPassword }) {
+export function installLibrary(api, { store, library, hashPassword, audit }) {
+  const active = (data, id) => {
+    if (data.trash?.[id]) fail(404, 'Fayl korzinkada.')
+  }
+  api.get(['/files/:id', '/files/:id/preview'], async (req, res, next) => {
+    active(req.library || await library.read(req.login), req.params.id)
+    next()
+  })
+  api.delete('/files/:id', async (req, res) => {
+    const id = req.params.id
+    const files = await store.list(filePrefix(req.login))
+    if (files.some(f => f.key === req.fileKey)) {
+      await library.update(req.login, data => {
+        data.trash ||= {}
+        data.trash[id] ||= Date.now() + 7 * 86400_000
+        removeLinks(data, id)
+      })
+      audit(req.login, 'trash-file', id.slice(0, 36))
+    }
+    res.sendStatus(204)
+  })
+  api.post('/trash/:id/restore', async (req, res) => {
+    await library.update(req.login, data => {
+      const id = req.params.id
+      if (!data.trash?.[id] || data.trash[id] <= Date.now()) fail(410, 'Tiklash muddati tugagan.')
+      delete data.trash[id]
+    })
+    audit(req.login, 'restore-file', req.params.id.slice(0, 36))
+    res.sendStatus(204)
+  })
+  api.delete('/trash/:id', async (req, res) => {
+    await library.update(req.login, async data => {
+      const id = req.params.id
+      if (!data.trash?.[id]) fail(404, 'Fayl korzinkada yo‘q.')
+      await store.remove(req.fileKey)
+      delete data.trash[id]
+      delete data.placements[id]
+      removeLinks(data, id)
+    })
+    audit(req.login, 'purge-file', req.params.id.slice(0, 36))
+    res.sendStatus(204)
+  })
   async function checkOwner(req) {
     const files = await store.list(filePrefix(req.login))
     if (!files.some(f => f.key === req.fileKey)) fail(404, 'Fayl topilmadi.')
@@ -119,6 +182,7 @@ export function installLibrary(api, { store, library, hashPassword }) {
   api.post('/files/:id/move', async (req, res) => {
     await checkOwner(req)
     await library.update(req.login, data => {
+      active(data, req.params.id)
       const folder = req.body?.folder
       if (folder === '') delete data.placements[req.params.id]
       else if (data.folders.some(f => f.id === folder)) data.placements[req.params.id] = folder
@@ -135,6 +199,7 @@ export function installLibrary(api, { store, library, hashPassword }) {
     const secret = await hashPassword(password)
     const expires = Date.now() + hours * 3600_000
     await library.update(req.login, data => {
+      active(data, req.params.id)
       removeLinks(data, req.params.id)
       data.links[digest(token)] = { id: req.params.id, expires, secret }
     })
