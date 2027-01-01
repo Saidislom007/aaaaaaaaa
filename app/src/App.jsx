@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Eye, EyeOff, Folder, LockKeyhole, LogOut, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
 import { request, wake, keepActive } from './api'
+import { Alerts, Theme } from './Extras'
 import Workspace from './Workspace'
 import folder from './assets/folder.svg'
 import artwork from './assets/zipbox.webp'
 import './App.css'
 import './Library.css'
+import './Extras.css'
 
 function Brand() {
   return <div className="brand"><img alt="" src={folder}/>ZipBox</div>
@@ -95,11 +97,15 @@ function Dashboard({ user, onLogout }) {
           <UsersRound/>Foydalanuvchilar</button>}
       </nav>
       <div className="account"><UserRound/><span>{user.login}</span>
+        <Alerts admin={user.admin}/><Theme/>
         <button type="button" className="icon" title="Chiqish" aria-label="Chiqish" onClick={logout}><LogOut/></button>
       </div>
     </div></header>
     {error && <p className="error" role="alert">{error}</p>}
-    <Workspace login={user.login} key={tab} tab={tab} Credentials={Credentials}/>
+    <div hidden={tab !== 'files'}>
+      <Workspace login={user.login} tab="files" Credentials={Credentials}/>
+    </div>
+    {tab === 'users' && <Workspace login={user.login} tab="users" Credentials={Credentials}/>}
   </>
 }
 
@@ -166,6 +172,6 @@ export default function App() {
     <Brand/><progress aria-label="Ulanmoqda"/>
     {waiting && <p role="status">Server uyg‘onmoqda. Ulanish bir daqiqagacha vaqt olishi mumkin.</p>}
   </div></main>
-  if (share) return <Shared key={hash} login={share[1]} token={share[2]}/>
-  return user ? <Dashboard user={user} onLogout={() => setUser(null)}/> : <SignIn onSuccess={setUser}/>
+  if (share) return <><Theme/><Shared key={hash} login={share[1]} token={share[2]}/></>
+  return user ? <Dashboard user={user} onLogout={() => setUser(null)}/> : <><Theme/><SignIn onSuccess={setUser}/></>
 }

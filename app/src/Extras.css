@@ -1,0 +1,93 @@
+.title-actions { display: flex; flex-wrap: wrap; gap: 10px }
+.title-actions .secondary { background: white }
+.title-actions .secondary:hover { border-color: #ef803a }
+.bar { gap: clamp(12px, 3vw, 42px) }
+.account { gap: 7px }
+.account .icon { margin: 0 }
+.account span::after { margin-left: 12px }
+.account span { max-width: 14vw }
+#root > .theme { position: fixed; top: 15px; right: 20px; background: white; border: 1px solid var(--line); z-index: 1 }
+.preview { text-align: left; justify-content: start; gap: 8px; max-width: 100% }
+.preview svg { color: var(--muted); width: 16px }
+.preview:hover, .preview:hover svg { color: #c04505 }
+.name > div > div, .preview bdi { min-width: 0 }
+.failures { max-height: 160px; overflow: auto; overflow-wrap: anywhere }
+.steps { margin-top: 16px; font-size: 14px }
+dialog.wide { width: min(640px, 94%) }
+dialog .title h2 { min-width: 0; overflow-wrap: anywhere }
+.archive { padding: 0; list-style: none; max-height: 48vh; overflow: auto; border-block: 1px solid var(--line) }
+.archive li, .usage div { display: grid; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; grid-template-columns: auto 1fr auto }
+.archive li + li { border-top: 1px solid var(--line) }
+.archive bdi, .usage b { overflow-wrap: anywhere }
+.archive svg, .archive span { color: var(--muted) }
+.usage { margin-top: 16px; padding: 20px; background: white; border: 1px solid #dce2ee; border-radius: 13px }
+.usage h2 { font-size: 19px }
+.usage p { font-size: 13px; margin: 6px 0 10px }
+.usage div { grid-template-columns: minmax(65px, 22%) 1fr 90px; padding-block: 7px }
+.usage progress { width: 100%; height: 13px; margin: 0 }
+.usage span { text-align: right; font-variant-numeric: tabular-nums }
+@media(max-width: 930px) {
+  .account { gap: 1px }
+  .account > svg { display: none }
+  .account span { max-width: 9vw }
+  .account span::after { margin-left: 6px }
+  .bar { gap: 10px }
+}
+@media(max-width: 760px) {
+  .account span { max-width: 26vw }
+  .usage { padding: 14px }
+  .usage div { font-size: 12px; gap: 5px; grid-template-columns: 25% 1fr 72px }
+  .workspace .title-actions button { min-height: 40px; gap: 6px }
+  .title-actions { gap: 8px }
+  .account .icon { width: 36px; height: 40px }
+  .bar { gap: 5px }
+}
+@media(max-width: 410px) {
+  .account span { max-width: 18vw }
+  .workspace .title-actions button { font-size: 13px; padding: 0 8px }
+  .preview { gap: 4px }
+  .preview svg { width: 14px }
+}
+@media(max-width: 340px) {
+  .account span { display: none }
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --ink: #f6f8ff;
+  --muted: #b3bfd5;
+  --line: #39455b;
+  --orange: #ff823f;
+  --red: #ff928b;
+  --panel: #192232;
+  --well: #121a29;
+  --hover: #27334a;
+  background: #101725;
+  color: #e5ebf6;
+}
+[data-theme=dark] {
+  .center { background-image: radial-gradient(#344258 .85px,transparent 1px) }
+  header, .login-panel, .shared, .list, .stats div, dialog, .usage,
+  .folders button:not(.icon), .title-actions .secondary, #root > .theme {
+    background-color: var(--panel);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+  .input, .outline { color: var(--ink); background-color: var(--well); border-color: var(--line) }
+  .input input::placeholder { color: #9cacc7 }
+  nav button, th svg, .stats div { color: var(--muted) }
+  nav button:hover, nav button[aria-pressed=true], .outline, .preview:hover, .preview:hover svg { color: var(--orange) }
+  .drop, .folders button[aria-pressed=true], .folders button:not(.icon):hover, td .actions .linked {
+    background: #30241f; color: #ffb487; border-color: #ab572d
+  }
+  .drop.drag, .outline:hover { background: #473125 }
+  th { background: #202c41 }
+  td, td .actions > *, .pages button, .drop div { border-color: var(--line) }
+  tbody tr:hover, .icon:hover, .secondary:hover, td .actions > *:hover, .pages button:hover { background: var(--hover) }
+  .primary { color: #231106; background: var(--orange) }
+  .primary:hover:not(:disabled) { background: #ff995e }
+  .primary.danger { background: #b52425; color: white }
+  .primary.danger:hover:not(:disabled) { background: #991f20 }
+  .storage-warning { color: #ffd599; background: #392b20 }
+  .tools { color: #7de4b0 }
+  dialog::backdrop { background: #050914ab }
+}

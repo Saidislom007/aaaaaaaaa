@@ -2,6 +2,23 @@ import { request } from './api'
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+export function waitForNetwork(signal) {
+  signal.throwIfAborted()
+  if (navigator.onLine) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const online = () => {
+      signal.removeEventListener('abort', aborted)
+      resolve()
+    }
+    const aborted = () => {
+      window.removeEventListener('online', online)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', aborted, { once: true })
+    window.addEventListener('online', online, { once: true })
+  })
+}
+
 function sendPart(path, offset, blob, progress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -71,7 +88,7 @@ export async function uploadParts(file, onProgress, login, signal) {
   let retries = 0
   while (!job.id) {
     // A pause finishes the current part so the Drive offset is unambiguous.
-    if (offset < file.size) signal.throwIfAborted()
+    if (offset < file.size) await waitForNetwork(signal)
     try {
       if (offset < file.size) {
         const part = file.slice(offset, offset + job.partSize)
@@ -87,9 +104,19 @@ export async function uploadParts(file, onProgress, login, signal) {
     } catch (error) {
       if (error.status === 400) await cancelUpload(login, file).catch(() => save(key, null))
       if ((error.status && error.status < 500) || ++retries > 4) throw error
+      if (offset < file.size && !navigator.onLine) {
+        await waitForNetwork(signal)
+        retries = 0
+      }
       await pause(1500 * retries)
       try { job = { ...job, ...await request(path) } }
       catch (e) {
+        if (e.status === 404) {
+          job = await request('uploads/restore', { method: 'POST', body: { ...body, token: job.token } })
+          offset = job.offset
+          onProgress(offset, true)
+          continue
+        }
         if (e.status && e.status < 500) throw e
         continue
       }

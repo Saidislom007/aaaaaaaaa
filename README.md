@@ -4,6 +4,12 @@ Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chira
 
 Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Tezlik va qolgan vaqt taxminiy. **Pauza** joriy bo‘lak saqlangach ishlaydi. **Davom etish** tugmasini bosing yoki sahifa yopilsa, yuklash boshlanganidan keyin 24 soat ichida shu brauzer va hisobda o‘sha o‘zgarmagan ZIP faylni qayta tanlang. Brauzerning mahalliy xotirasida davom ettirish uchun identifikator saqlanadi. 30 daqiqa faollik bo‘lmasa, ajratilgan joy bo‘shatiladi. Davom ettirganda limit qayta tekshiriladi.
 
+**Fayllarni tanlash** tugmasi yoki sudrab tashlash orqali bir nechta ZIP tanlang. Ular ketma-ket yuklanadi. Ochiq sahifada katta ZIP yuborilayotganda internet uzilsa, brauzer qayta onlayn bo‘lganda yuklash davom etadi. Sahifa yopilsa navbatda qolgan fayllarni qayta tanlash kerak. Oy belgisi orqali tungi rejimni yoqing.
+
+**ZIP tarkibi** uchun fayl nomini bosing. Yuklab olmasdan arxivdagi elementlar nomi va ochilgandagi hajmini ko‘rasiz. Katalog sahifasida 50 tagacha element chiqadi. Juda katta kataloglarda 100 ming yozuv yoki 32 MiB o‘qish chegarasi bor.
+
+**Korzinka** faylni 7 kun saqlaydi. Havolalar o‘sha zahoti bekor qilinadi. Tiklash faqat shu muddat ichida mumkin. Muddat o‘tgach server ishlayotganida soatlik tozalashda yoki hisobning fayllari ochilganda joy bo‘shaydi. **Butunlay o‘chirish** orqali darhol joy bo‘shatish mumkin.
+
 **Yangi papka** orqali arxivlarni guruhlang. Papka tanlanganida yuklangan fayl shu papkaga o‘tadi. Papka o‘chirilsa, fayllar **Barchasi** bo‘limida qoladi. Papkalar ZipBox ichida ko‘rinadi.
 
 **Parolli havola** orqali faylni hisobga kirmasdan yuklab olish mumkin. Kamida 8 belgili alohida parol va 1 soat, 24 soat yoki 7 kunlik muddat tanlang. Havolani yaratilgan paytda nusxalab oling, parolni alohida yuboring. Har fayl uchun bitta faol havola bor. Yangi havola eskisini bekor qiladi. Havolani muddatidan avval yopish mumkin.
@@ -13,11 +19,20 @@ Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Tezlik va
 1. `admin` logini va `ADMIN_PASSWORD` paroli bilan kiring.
 2. **Foydalanuvchilar → Yangi foydalanuvchi** tugmasini bosing.
 3. 3–32 belgili login va kamida 8 belgili parol kiriting. **Hisob yaratish** tugmasini bosing. Login kichik harflarda saqlanadi.
-4. Foydalanuvchiga sayt manzili, login va parolni maxfiy kanal orqali bering. U **Fayllarim → Fayl tanlash** orqali ZIP yuklaydi va pastga yo‘nalgan o‘q orqali uni qayta oladi.
+4. Foydalanuvchiga sayt manzili, login va parolni maxfiy kanal orqali bering. U **Fayllarim → Fayllarni tanlash** orqali ZIP yuklaydi va pastga yo‘nalgan o‘q orqali uni qayta oladi.
 
 **Sozlash** oynasida shaxsiy limitni MB hisobida, hisob muddatini mahalliy vaqtda belgilang yoki hisobni bloklang. Bo‘sh maydonlar umumiy hajm va muddatsiz hisobni anglatadi. Limitni kamaytirish fayllarni o‘chirmaydi. Hisob bloklanganida yoki muddati tugaganida kirish va ulashilgan havolalar ishlamaydi.
 
 Admin boshqa foydalanuvchilarning fayllarini panel orqali ko‘ra olmaydi. Admin hisob parolini yangilay oladi. Eski parol va sessiyalar shunda ishlamaydi. Loginni boshqa odamga qayta bermang, hisobdagi arxivlar o‘sha login bilan qoladi.
+
+Xotira sarfi grafigi eng ko‘p joy egallagan beshta hisobni ko‘rsatadi. Ustunlar eng katta sarfga nisbatan o‘lchanadi. Jadvalda har kimning oxirgi kirish vaqti va shaxsiy limitga nisbatan band joyi ko‘rinadi.
+
+## Ixtiyoriy Telegram bildirishnomalari
+
+1. [BotFather](https://t.me/BotFather) orqali faqat ZipBox uchun alohida bot yarating. Bot [getUpdates](https://core.telegram.org/bots/api#getupdates) ishlatadi. Boshqa xizmatga yoki webhook’ga ulangan botni ishlatmang.
+2. Render’dagi web service muhitiga `TELEGRAM_BOT_TOKEN` sirini yozing va serverni qayta ishga tushiring. Tokenni Git’ga, frontendga yoki chatga yubormang.
+3. Foydalanuvchi qo‘ng‘iroqcha orqali **Botni ulash** ni tanlaydi. Shaxsiy Telegram oynasida **Start** bosib, 10 daqiqa ichida saytga qaytadi va ulanishni tasdiqlaydi. Ulanishni shu oynada bekor qilish mumkin.
+4. Bot ZIP yuklanganda, brauzer ilgari tanilmaganda yoki joy sarfi 90% chegarasidan o‘tganda xabar beradi. Umumiy ombor chegarasi uchun ulangan admin ham ogohlantiriladi. Brauzer cookie fayllarini tozalash yangi qurilma sifatida aniqlanishi mumkin.
 
 ## Google Drive bilan ishlash
 
