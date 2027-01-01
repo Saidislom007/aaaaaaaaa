@@ -76,7 +76,7 @@ function Telegram({ admin }) {
     } finally { setBusy(false) }
   }
   return <>
-    <p>ZIP yuklanganda, yangi qurilma yoki brauzerdan kirilganda va xotira 90% ga to‘lganda xabar oling.</p>
+    <p>Fayl yuklanganda, yangi qurilma yoki brauzerdan kirilganda va xotira 90% ga to‘lganda xabar oling.</p>
     {!info && !error && <p>Tekshirilmoqda…</p>}
     {info && !info.configured && <p className="storage-warning">{admin
       ? 'Botni yoqish uchun Render’dagi server sozlamalariga TELEGRAM_BOT_TOKEN qo‘shing.'

@@ -16,6 +16,14 @@ function formatSize(n) {
   return n < 1e6 ? (n / 1000).toFixed(1) + ' KB' : (n / 1e6).toFixed(1) + ' MB'
 }
 
+const folderHint = 'Papkani avval ZIP yoki RAR qilib siqing, keyin arxivni yuklang.'
+const zipFile = name => /\.zip$/i.test(name)
+
+function FileBadge({ name }) {
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1].toUpperCase() || 'FAYL'
+  return <span aria-hidden="true" className="file-badge" data-kind={ext}>{ext}</span>
+}
+
 function Uploader({ refresh, storage, login, folder }) {
   const input = useRef(null)
   const controller = useRef(null)
@@ -36,12 +44,32 @@ function Uploader({ refresh, storage, login, folder }) {
   const [job, setJob] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => () => controller.current?.abort(), [])
-  function enqueue(files) {
+  async function drop(event) {
+    event.preventDefault()
     setDrag(false)
-    if (batch.current || !files.length) return
-    setFailures([])
+    const transfer = event.dataTransfer
+    const files = Array.from(transfer.files)
+    const items = Array.from(transfer.items || []).filter(item => item.kind === 'file')
+    // Read entries while the browser still provides access to the drop event.
+    const folders = await Promise.all(items.map(async item => {
+      const entry = item.getAsEntry?.() || item.webkitGetAsEntry?.()
+      if (entry) return entry.isDirectory
+      try { return (await item.getAsFileSystemHandle?.())?.kind === 'directory' }
+      catch { return false }
+    }))
+    if (folders.some(Boolean) && files.length !== items.length) {
+      setFailures([folderHint])
+      return
+    }
+    enqueue(files.filter((_, index) => !folders[index]), folders.some(Boolean))
+  }
+  function enqueue(files, containsFolder = false) {
+    setDrag(false)
+    if (batch.current) return
+    const items = Array.from(files).filter(file => !file.webkitRelativePath)
+    setFailures(containsFolder || items.length < files.length ? [folderHint] : [])
     setError('')
-    const items = Array.from(files)
+    if (!items.length) return
     batch.current = { items, index: 0, folder, done: 0 }
     void send()
   }
@@ -62,8 +90,12 @@ function Uploader({ refresh, storage, login, folder }) {
       setFailures(previous => [...previous, file.name + ' · ' + message])
       queueMicrotask(next)
     }
-    if (!/\.zip$/i.test(file.name) || file.size < 22) return skip('Yaroqli ZIP fayl tanlang.')
-    if (file.size > storage.maxFileSize) return skip('Bitta ZIP fayl hajmi ' + formatSize(storage.maxFileSize) + ' dan oshmasligi kerak.')
+    if (zipFile(file.name) && file.size < 22) return skip('Yaroqli ZIP fayl tanlang.')
+    if (!file.size) {
+      try { await file.arrayBuffer() }
+      catch { return skip(folderHint) }
+    }
+    if (file.size > storage.maxFileSize) return skip('Bitta fayl hajmi ' + formatSize(storage.maxFileSize) + ' dan oshmasligi kerak.')
     if (file.size > storage.limit) return skip('Fayl sizga ajratilgan joydan katta.')
     const parts = storage.partSize && file.size > storage.partSize
     const destination = current.folder
@@ -115,20 +147,20 @@ function Uploader({ refresh, storage, login, folder }) {
     <div className={drag ? 'drop drag' : 'drop'}
       onDragOver={e => { e.preventDefault(); setDrag(true) }}
       onDragLeave={() => setDrag(false)}
-      onDrop={e => { e.preventDefault(); enqueue(e.dataTransfer.files) }}>
+      onDrop={drop}>
       <CloudUpload/>
       {job ? <div>
-        <strong>{job.total > 1 && job.position + '/' + job.total + ' · '}{status} · {Math.floor(100 * job.bytes / job.file.size)}%</strong>
-        <progress aria-label="Yuklangan hajm" max={job.file.size} value={job.bytes}/>
+        <strong>{job.total > 1 && job.position + '/' + job.total + ' · '}{status} · {job.file.size ? Math.floor(100 * job.bytes / job.file.size) : 100}%</strong>
+        <progress aria-label="Yuklangan hajm" max={job.file.size || 1} value={job.file.size ? job.bytes : 1}/>
         <span>{job.file.name} · {formatSize(job.bytes)} / {formatSize(job.file.size)}</span>
         {!job.paused && job.bytes < job.file.size && <span>{job.speed}</span>}
       </div> : <div>
-        <strong>ZIP fayllarni shu yerga tashlang</strong>
-        <span>Har bir ZIP fayl uchun {formatSize(storage.maxFileSize)} gacha</span>
+        <strong>Fayllarni shu yerga tashlang</strong>
+        <span>Barcha formatlar · Har bir fayl uchun {formatSize(storage.maxFileSize)} gacha</span>
         <span>Jami {formatSize(storage.quota)} · {formatSize(storage.available)} bo‘sh</span>
         {storage.limit < storage.quota && <span>Shaxsiy limit · {formatSize(storage.ownUsed)} / {formatSize(storage.limit)}</span>}
       </div>}
-      <input hidden multiple type="file" ref={input} accept=".zip,application/zip"
+      <input hidden multiple type="file" ref={input}
         onChange={e => { enqueue(e.target.files); e.target.value = '' }}/>
       {!job ? <button className="outline" onClick={() => input.current.click()}>Fayllarni tanlash</button>
         : job.paused ? <section className="actions">
@@ -137,7 +169,8 @@ function Uploader({ refresh, storage, login, folder }) {
         </section> : job.parts && job.bytes < job.file.size && <button className="outline" disabled={job.pausing}
           onClick={() => { controller.current.abort(); setJob({ ...job, pausing: true }) }}>Pauza</button>}
     </div>
-    {storage.partSize && <p className="resume-note">Bir nechta ZIP tanlasangiz, ular navbat bilan yuklanadi. 16 MiB dan katta fayl uzilsa, 24 soat ichida shu brauzerda qayta tanlang.</p>}
+    <p className="resume-note">{folderHint} Bir nechta faylni birdan tanlashingiz mumkin.</p>
+    {job?.parts && <p className="resume-note">Aloqa uzilsa, 24 soat ichida shu brauzerda faylni qayta tanlang.</p>}
     {failures.length > 0 && <ul className="error failures">{failures.map((text, i) => <li key={i}>{text}</li>)}</ul>}
     {error && <p className="error" role="alert">{error}</p>}
   </>
@@ -180,7 +213,7 @@ function Stats({ result }) {
     <div>Band joy<strong>{formatSize(result.used)} / {formatSize(result.quota)}</strong>
       <progress aria-label="Band joy" value={result.used} max={result.quota}/></div>
     <div>Foydalanuvchilar<strong>{result.totalUsers}</strong></div>
-    <div>ZIP fayllar<strong>{result.totalFiles}</strong></div>
+    <div>Fayllar<strong>{result.totalFiles}</strong></div>
   </section>
   {!!result.leaders?.length && <section className="usage">
     <h2>Xotira sarfi</h2>
@@ -234,7 +267,7 @@ export default function Workspace({ tab, Credentials, login }) {
   }
   return <main className="workspace">
     {result?.temporary && <p role="status" className="storage-warning">
-      <strong>Vaqtinchalik saqlash.</strong> Server uyquga ketganda yoki qayta ishga tushganda ZIP fayllar va yangi foydalanuvchi hisoblari o‘chadi. Fayllaringiz nusxasini saqlang.
+      <strong>Vaqtinchalik saqlash.</strong> Server uyquga ketganda yoki qayta ishga tushganda fayllar va yangi foydalanuvchi hisoblari o‘chadi. Fayllaringiz nusxasini saqlang.
     </p>}
     <div className="title">
       <h1>{users ? 'Foydalanuvchilar' : trash ? 'Korzinka' : 'Fayllarim'}</h1>
@@ -276,15 +309,15 @@ export default function Workspace({ tab, Credentials, login }) {
         </tr></thead>
         <tbody>
           {result?.rows.map(row => <tr key={row.id || row.name}>
-            <td className="name"><div>{users ? <UserRound/> : <span className="zip">ZIP</span>}
-              <div>{users || trash ? row.name :
+            <td className="name"><div>{users ? <UserRound/> : <FileBadge name={row.name}/>}
+              <div>{users || trash || !zipFile(row.name) ? <bdi>{row.name}</bdi> :
                 <button className="preview" title="ZIP tarkibini ko‘rish" onClick={() => show('preview', row)}><bdi>{row.name}</bdi><Eye/></button>}
                 {trash && <small className="detail">Tiklash muddati · {dates.format(row.until)}</small>}
                 {users ? <>
                   <small className="detail">{row.blocked ? 'Bloklangan' : row.expiresAt && row.expiresAt <= result.loadedAt
                     ? 'Muddati tugagan' : row.expiresAt ? dates.format(row.expiresAt) + ' gacha' : 'Faol'}</small>
                   <small className="detail">Oxirgi kirish · {row.lastLogin ? dates.format(row.lastLogin) : 'Hali kirmagan'}</small>
-                  <small>{row.count} ta ZIP · {formatSize(row.used)} / {formatSize(row.limit || result.quota)}</small>
+                  <small>{row.count} ta fayl · {formatSize(row.used)} / {formatSize(row.limit || result.quota)}</small>
                 </> : <>
                   {row.folder && <small className="detail">{result.folders.find(f => f.id === row.folder)?.name}</small>}
                   {row.shareUntil && <small className="detail">Havola · {dates.format(row.shareUntil)} gacha</small>}
@@ -292,7 +325,7 @@ export default function Workspace({ tab, Credentials, login }) {
                 </>}
               </div>
             </div></td>
-            {users ? <td className="used">{row.count} ta ZIP · {formatSize(row.used)} / {formatSize(row.limit || result.quota)}
+            {users ? <td className="used">{row.count} ta fayl · {formatSize(row.used)} / {formatSize(row.limit || result.quota)}
               <progress aria-label={row.name + ' band joy'} value={row.used} max={row.limit || result.quota}/>
             </td> : <td className="size">{formatSize(row.size)}</td>}
             <td className="date">{dates.format(new Date(row.date))}</td>

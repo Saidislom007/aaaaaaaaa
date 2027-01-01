@@ -73,7 +73,7 @@ function SignIn({ onSuccess, connectionError }) {
       </section>
       <aside>
         <img src={artwork} alt=""/>
-        <div><h2>ZIP fayllaringiz bir joyda</h2><p>Umumiy saqlash hajmi <b>10 GB</b></p></div>
+        <div><h2>Fayllaringiz bir joyda</h2><p>Umumiy saqlash hajmi <b>10 GB</b></p></div>
       </aside>
     </div>
   </main>
@@ -126,7 +126,7 @@ function Shared({ login, token }) {
     finally { setBusy(false) }
   }
   return <main className="center"><section className="login-form shared">
-    <Brand/><h1>ZIP yuklab olish</h1>
+    <Brand/><h1>Faylni yuklab olish</h1>
     <p>Fayl egasi bergan parolni kiriting.</p>
     <form onSubmit={submit}>
       <label className="field">Havola paroli<span className="input"><LockKeyhole/>

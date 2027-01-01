@@ -36,7 +36,7 @@ export function upload(file, onProgress) {
     xhr.open('POST', '/api/files?name=' + encodeURIComponent(file.name))
     xhr.responseType = 'json'
     xhr.setRequestHeader('X-ZipBox', '1')
-    xhr.setRequestHeader('Content-Type', 'application/zip')
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.upload.onprogress = e => {
       if (e.lengthComputable) onProgress(e.loaded)
     }
