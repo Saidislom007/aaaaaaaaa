@@ -1,0 +1,47 @@
+.waking { display: grid; justify-items: center; gap: 15px; max-width: 330px; text-align: center }
+.shared { background: white; border-radius: 18px; width: min(100%, 480px); box-shadow: 0 14px 55px -25px #26395c66; overflow-wrap: anywhere }
+.shared h1 { font-size: 30px }
+.shared p[role=status] { margin-top: 14px }
+select.input { width: 100%; font-family: inherit }
+dialog small { display: block; margin-top: 7px; color: var(--muted) }
+.resume-note { margin: 9px 2px 0; font-size: 13px }
+.drop div { max-width: min(100%, 500px); overflow-wrap: anywhere }
+.drop progress, .used progress, .stats progress { width: 100%; height: 10px }
+.folders { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 24px }
+.folders button:not(.icon) { min-height: 38px; padding: 7px 14px; font-size: 14px; border: 1px solid var(--line); border-radius: 9px; background: white; overflow-wrap: anywhere; max-width: 100% }
+.folders button[aria-pressed=true], .folders button:not(.icon):hover, td .actions .linked {
+  border-color: #f4a37a; color: #a63804; background: #fff3eb
+}
+.folders svg { width: 17px }
+.stats { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px }
+.stats div { border: 1px solid #dce2ee; background: white; border-radius: 13px; padding: 20px; font-size: 14px; color: var(--muted) }
+.stats strong { display: block; color: var(--ink); margin-top: 8px; font-size: 22px; letter-spacing: -.025em }
+.name .detail { display: block }
+.used { width: 24%; font-size: 13px }
+.buttons { width: 244px }
+td .actions { gap: 8px }
+@media (max-width: 930px) {
+  .buttons { width: 215px }
+  .date { width: 22% }
+  .size { width: 15% }
+  .used { width: 22% }
+  td .actions > * { min-width: 38px; padding: 0 8px }
+}
+@media (max-width: 760px) {
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px }
+  .stats div { padding: 14px; font-size: 13px }
+  .stats div:first-child { grid-column: 1/-1 }
+  .stats strong { font-size: 19px }
+  .used { display: none }
+  .buttons { width: 192px }
+  td .actions { gap: 5px }
+  .workspace .title { gap: 10px }
+  .workspace .title button { font-size: 14px; padding: 0 10px }
+  .resume-note { text-align: center }
+}
+@media (max-width: 520px) {
+  .buttons { width: 105px }
+  td .actions { display: grid; grid-template-columns: repeat(2, 40px) }
+  .workspace .title h1 { font-size: 24px }
+  .folders button:not(.icon) { font-size: 13px; padding-inline: 10px }
+}

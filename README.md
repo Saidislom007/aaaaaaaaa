@@ -2,7 +2,11 @@
 
 Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chiradi. Barcha hisoblar ZIP fayllar uchun jami **10 GB** (10 000 000 000 bayt) joydan foydalanadi. Bitta arxiv uchun alohida hajm chegarasi yo‘q. Fayl qolgan bo‘sh joyga sig‘ishi kerak. Server hajm, kengaytma, ZIP sarlavhalari va katalogini tekshiradi. Arxivlar ochilmaydi. Virus tekshiruvi va arxiv ichidagi fayllar yaxlitligi tekshiruvi yo‘q.
 
-Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Yuklash tugaguncha sahifani ochiq qoldiring. Yuklash uzilsa yoki server qayta ishga tushsa, faylni qayta tanlang. Boshlangan yuklash uchun joy ajratiladi. Faol bo‘lmagan yuklash 30 daqiqada bekor qilinadi.
+Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Tezlik va qolgan vaqt taxminiy. **Pauza** joriy bo‘lak saqlangach ishlaydi. **Davom etish** tugmasini bosing yoki sahifa yopilsa, yuklash boshlanganidan keyin 24 soat ichida shu brauzer va hisobda o‘sha o‘zgarmagan ZIP faylni qayta tanlang. Brauzerning mahalliy xotirasida davom ettirish uchun identifikator saqlanadi. 30 daqiqa faollik bo‘lmasa, ajratilgan joy bo‘shatiladi. Davom ettirganda limit qayta tekshiriladi.
+
+**Yangi papka** orqali arxivlarni guruhlang. Papka tanlanganida yuklangan fayl shu papkaga o‘tadi. Papka o‘chirilsa, fayllar **Barchasi** bo‘limida qoladi. Papkalar ZipBox ichida ko‘rinadi.
+
+**Parolli havola** orqali faylni hisobga kirmasdan yuklab olish mumkin. Kamida 8 belgili alohida parol va 1 soat, 24 soat yoki 7 kunlik muddat tanlang. Havolani yaratilgan paytda nusxalab oling, parolni alohida yuboring. Har fayl uchun bitta faol havola bor. Yangi havola eskisini bekor qiladi. Havolani muddatidan avval yopish mumkin.
 
 ## Admin panel
 
@@ -11,11 +15,13 @@ Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Yuklash t
 3. 3–32 belgili login va kamida 8 belgili parol kiriting. **Hisob yaratish** tugmasini bosing. Login kichik harflarda saqlanadi.
 4. Foydalanuvchiga sayt manzili, login va parolni maxfiy kanal orqali bering. U **Fayllarim → Fayl tanlash** orqali ZIP yuklaydi va pastga yo‘nalgan o‘q orqali uni qayta oladi.
 
+**Sozlash** oynasida shaxsiy limitni MB hisobida, hisob muddatini mahalliy vaqtda belgilang yoki hisobni bloklang. Bo‘sh maydonlar umumiy hajm va muddatsiz hisobni anglatadi. Limitni kamaytirish fayllarni o‘chirmaydi. Hisob bloklanganida yoki muddati tugaganida kirish va ulashilgan havolalar ishlamaydi.
+
 Admin boshqa foydalanuvchilarning fayllarini panel orqali ko‘ra olmaydi. Admin hisob parolini yangilay oladi. Eski parol va sessiyalar shunda ishlamaydi. Loginni boshqa odamga qayta bermang, hisobdagi arxivlar o‘sha login bilan qoladi.
 
 ## Google Drive bilan ishlash
 
-ZipBox bitta Google hisobida o‘zi yaratgan yopiq papkaga ZIP fayllar va hisob yozuvlarini (parol xeshlari bilan) saqlaydi. Saytda har kim faqat o‘z arxivlarini ko‘radi. Google Drive egasi papkadagi barcha fayllarni ko‘ra oladi. Papkani ulashmang, ichidagi fayllarni qo‘lda o‘zgartirmang. Sessiyalar serverda qoladi. Server qayta ishga tushsa, qayta kirish kerak bo‘lishi mumkin.
+ZipBox bitta Google hisobida o‘zi yaratgan yopiq papkaga ZIP fayllar va hisob yozuvlarini (parol xeshlari bilan) saqlaydi. Saytda har kim faqat o‘z arxivlarini ko‘radi. Google Drive egasi papkadagi barcha fayllarni ko‘ra oladi. Papkani ulashmang, ichidagi fayllarni qo‘lda o‘zgartirmang. Oddiy sessiyalar serverda qoladi. **Meni eslab qolish** tanlansa, sessiyani tekshirish yozuvi ham yopiq papkada saqlanadi va server uyg‘ongach 7 kunlik muddat doirasida qayta kirish talab etilmaydi.
 
 1. [Google Cloud](https://console.cloud.google.com/apis/library/drive.googleapis.com) loyihasida Drive API’ni yoqing. [Google Auth Platform](https://console.cloud.google.com/auth/clients) orqali **Desktop app** OAuth mijozini yarating. Shaxsiy Gmail uchun **External** ni tanlang. **Testing** rejimida hisobingizni test foydalanuvchilariga qo‘shing. [Bu rejimda ruxsat 7 kunda tugaydi](https://developers.google.com/identity/protocols/oauth2#expiration). Doimiy ish uchun **Audience → In production** rejimiga o‘tgach ruxsatni yangilang.
 2. Yuklangan mijoz JSON faylini loyiha ildizidagi `.zipbox/google-client.json` sifatida saqlang. `app` papkasida `npm.cmd ci` va `npm.cmd run drive:connect` buyruqlarini bajaring. Chiqqan lokal havolani shu kompyuterda oching. Faqat [drive.file](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) ruxsati so‘raladi. Qayta ulashda avvalgi `.zipbox/drive.json` saqlansa, dastur o‘sha papkani tekshiradi.
@@ -49,8 +55,8 @@ Render’da qo‘lda sozlash uchun **Web Service**, **Node**, **Free**, Root Dir
 
 - [R2 Standard bepul kvotasi](https://developers.cloudflare.com/r2/pricing/) oyiga 10 GB-oy, 1 million A va 10 million B toifadagi so‘rov. Ular Cloudflare hisobi bo‘yicha umumiy. Kvotadan oshsa to‘lov chiqishi mumkin. Yangi xizmat uchun R2 ulashda to‘lov usuli so‘ralishi mumkin.
 - `STORAGE_LIMIT_MB=10000` bitta serverdagi barcha foydalanuvchilarning ZIP fayllariga umumiy 10 GB joy ajratadi. Boshqa bucketlar, so‘rovlar va trafikni shu limit qamramaydi. Render va R2 sarfini nazorat qiling. R2 Lifecycle orqali faqat `sessions/` prefiksini 8 kundan keyin avtomatik tozalash mumkin.
-- Fayllar Node orqali bo‘laklab uzatiladi. Yuklash vaqtida vaqtinchalik disk ishlatiladi. Muvaffaqiyat faqat omborga yozilgandan keyin ko‘rsatiladi. Uzilgan yuklashni qaytadan boshlang. Yuklab olishlar Render tashqi trafik kvotasiga kiradi.
-- Render Free 15 daqiqa faollik bo‘lmasa uyquga ketadi. Keyingi ochilish [taxminan bir daqiqa](https://render.com/docs/free) olishi mumkin. Oddiy sessiya 12 soatgacha, **Meni eslab qolish** bilan 7 kungacha ishlaydi. Server qayta ishga tushganda admin qayta kiradi.
+- Fayllar Node orqali bo‘laklab uzatiladi. Yuklash vaqtida vaqtinchalik disk ishlatiladi. Muvaffaqiyat faqat omborga yozilgandan keyin ko‘rsatiladi. Bo‘laklanmagan yuklash uzilsa, qaytadan boshlang. Yuklab olishlar Render tashqi trafik kvotasiga kiradi.
+- Render Free 15 daqiqa faollik bo‘lmasa uyquga ketadi. Keyingi ochilish [taxminan bir daqiqa](https://render.com/docs/free) olishi mumkin. Oddiy sessiya 12 soatgacha, **Meni eslab qolish** bilan 7 kungacha ishlaydi. Sayt faol ishlatilganda taxminan har 9 daqiqada yengil ulanish tekshiruvi yuboriladi. Dastlabki ochilishda server javob bermasa, sayt ulanishga avtomatik qayta urinadi.
 
 ## Lokal ishga tushirish
 
