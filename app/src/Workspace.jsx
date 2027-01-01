@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, CloudUpload, Download, KeyRound,
   Plus, Search, Trash2, UserRound, X } from 'lucide-react'
 import { request, upload } from './api'
+import { uploadParts } from './uploadParts'
 
 const dates = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 
 function formatSize(n) {
+  if (n >= 1e9) return Math.floor(n / 1e7) / 100 + ' GB'
   if (n < 1000) return n + ' B'
   return n < 1e6 ? (n / 1000).toFixed(1) + ' KB' : (n / 1e6).toFixed(1) + ' MB'
 }
 
-function Uploader({ refresh }) {
+function Uploader({ refresh, storage }) {
   const input = useRef(null)
   const [drag, setDrag] = useState(false)
   const [progress, setProgress] = useState(null)
@@ -21,11 +23,12 @@ function Uploader({ refresh }) {
     if (active || !files.length) return
     const file = files[0]
     if (files.length !== 1 || !/\.zip$/i.test(file.name)) return setError('Bitta .zip fayl tanlang.')
-    if (file.size > 100_000_000) return setError('Fayl hajmi 100 MB dan oshmasligi kerak.')
+    if (file.size > storage.quota) return setError('Fayl umumiy ombor hajmidan katta.')
     setProgress(0)
     setError('')
     try {
-      await upload(file, setProgress)
+      const sendFile = storage.partSize && file.size > storage.partSize ? uploadParts : upload
+      await sendFile(file, setProgress)
       refresh('Fayl yuklandi.')
     } catch (e) { setError(e.message) }
     finally { setProgress(null) }
@@ -39,7 +42,9 @@ function Uploader({ refresh }) {
       <div aria-live="polite">
         <strong>{active ? (progress === 100 ? 'Saqlanmoqda…' : 'Yuklanmoqda… ' + progress + '%')
           : 'ZIP faylni shu yerga tashlang'}</strong>
-        {active ? <progress max="100" value={progress}/> : <span>100 MB gacha</span>}
+        {active ? <progress max="100" value={progress}/> : <span>
+          {storage.quota ? `Jami ${formatSize(storage.quota)} · ${formatSize(storage.available)} bo‘sh` : 'ZIP arxiv'}
+        </span>}
       </div>
       <input hidden type="file" ref={input} accept=".zip,application/zip"
         onChange={e => { send(e.target.files); e.target.value = '' }}/>
@@ -128,7 +133,7 @@ export default function Workspace({ tab, Credentials }) {
       <h1>{users ? 'Foydalanuvchilar' : 'Fayllarim'}</h1>
       {users && result && <button className="primary" onClick={() => setModal({})}><Plus/>Yangi foydalanuvchi</button>}
     </div>
-    {!users && result && <Uploader refresh={refresh}/>}
+    {!users && result && <Uploader refresh={refresh} storage={result}/>}
     <div className="tools">
       <label className="input"><Search/>
         <input type="search" value={query.q} aria-label="Qidirish"

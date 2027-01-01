@@ -21,9 +21,10 @@ function driveRequest({ clientId, clientSecret, refreshToken }) {
         !/^\/(upload\/)?drive\/v3\/files(\/|$)/.test(target.pathname)) invalid()
     const { token } = await auth.getAccessToken()
     const res = await fetch(target, {
-      redirect: 'error', signal: AbortSignal.timeout(300_000), ...options,
+      redirect: 'manual', signal: AbortSignal.timeout(options.method === 'PUT' ? 300_000 : 90_000), ...options,
       headers: { ...options.headers, Authorization: 'Bearer ' + token },
     })
+    if (res.status === 308 && options.method === 'PUT' && options.headers['Content-Range']) return res
     if (!res.ok) {
       const reason = (await res.json().catch(() => null))?.error?.errors?.[0]?.reason
       if (reason === 'storageQuotaExceeded') {
@@ -113,7 +114,7 @@ export async function driveStore(folderId, sessions, request) {
     return rows[0]?.key === key ? rows[0] : null
   }
 
-  async function create(name, appProperties, mimeType, body, size) {
+  async function initiate(name, appProperties, mimeType, size) {
     await verifyFolder()
     const init = await request(upload + '?uploadType=resumable&fields=id,size', {
       method: 'POST', body: JSON.stringify({ name, parents: [folderId], appProperties, mimeType }),
@@ -122,6 +123,11 @@ export async function driveStore(folderId, sessions, request) {
     })
     const location = init.headers.get('location')
     if (!location) invalid()
+    return location
+  }
+
+  async function create(name, appProperties, mimeType, body, size) {
+    const location = await initiate(name, appProperties, mimeType, size)
     const res = await request(location, {
       method: 'PUT', duplex: 'half', body: body(),
       headers: { 'Content-Type': mimeType, 'Content-Length': String(size) },
@@ -130,9 +136,63 @@ export async function driveStore(folderId, sessions, request) {
     if (!validId(result.id) || Number(result.size) !== size) invalid()
   }
 
+  // Keep the resumable URL on the server. Only validated uploads become visible to users.
+  async function beginUpload(name, login, uuid, size) {
+    const location = await initiate(name, { kind: 'pending', login, uuid }, 'application/zip', size)
+    let id
+    async function send(start, data) {
+      const range = data ? start + '-' + (start + data.length - 1) : '*'
+      const response = await request(location, {
+        method: 'PUT', body: data, headers: { 'Content-Type': 'application/zip',
+          'Content-Length': String(data?.length || 0), 'Content-Range': 'bytes ' + range + '/' + size },
+      })
+      if (response.status === 308) {
+        const received = response.headers.get('range')
+        if (!received) return 0
+        if (!/^bytes=0-\d+$/.test(received)) invalid()
+        const next = Number(received.slice(8)) + 1
+        if (next >= size) invalid()
+        return next
+      }
+      const result = await response.json()
+      if (!validId(result.id) || Number(result.size) !== size) invalid()
+      id = result.id
+      return size
+    }
+    return {
+      async append(start, data) {
+        try { return await send(start, data) } catch (e) {
+          if (e.public || /^DRIVE_4(?!29)/.test(e.code)) throw e
+          // A lost response can mean Drive already stored the entire chunk.
+          return send(0)
+        }
+      },
+      async range(start, end) {
+        const res = await request(files + '/' + id + '?alt=media', {
+          headers: { Range: 'bytes=' + start + '-' + (end - 1) },
+        })
+        if (res.status !== 206 || Number(res.headers.get('content-length')) !== end - start) {
+          await res.body?.cancel()
+          invalid()
+        }
+        return Buffer.from(await res.arrayBuffer())
+      },
+      async publish() {
+        const res = await request(files + '/' + id + '?fields=id', {
+          method: 'PATCH', ...json({ appProperties: { kind: 'zip', login, uuid } }),
+        })
+        if ((await res.json()).id !== id) invalid()
+      },
+      async discard() {
+        if (id) await request(files + '/' + id, { method: 'DELETE' })
+      },
+    }
+  }
+
   // Serialize account creation on the single Render instance. Drive accepts duplicate file names.
   let pending = Promise.resolve()
   return {
+    beginUpload,
     read: async key => {
       if (key.startsWith('sessions/')) return sessions.read(key)
       const entry = await lookup(key)
@@ -174,7 +234,11 @@ export async function driveStore(folderId, sessions, request) {
     async open(key) {
       const entry = await lookup(key)
       if (!entry) notFound()
-      const res = await request(files + '/' + entry.id + '?alt=media')
+      // Bound the time to first response, not the lifetime of a multi-GB download.
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 90_000)
+      const res = await request(files + '/' + entry.id + '?alt=media', { signal: controller.signal })
+        .finally(() => clearTimeout(timer))
       return { body: Readable.fromWeb(res.body), size: entry.size }
     },
     async remove(key) {

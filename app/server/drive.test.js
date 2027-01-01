@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { crc32 } from 'node:zlib'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -43,7 +44,13 @@ function fakeDrive() {
     }
     if (method === 'PUT') {
       const file = uploads.get(id)
-      const data = Buffer.from(await new Response(body).arrayBuffer())
+      const part = Buffer.from(await new Response(body).arrayBuffer())
+      const data = Buffer.concat([file.bytes || Buffer.alloc(0), part])
+      if (data.length < Number(file.size)) {
+        file.bytes = data
+        return new Response(null, { status: 308, headers: { Range: 'bytes=0-' + (data.length - 1) } })
+      }
+      delete file.bytes
       assert.equal(String(data.length), file.size)
       uploads.delete(id)
       entries.set(id, { data, file })
@@ -52,6 +59,10 @@ function fakeDrive() {
     const entry = entries.get(id)
     assert.ok(entry)
     if (method === 'PATCH') {
+      if (!searchParams.has('uploadType')) {
+        Object.assign(entry.file, JSON.parse(body))
+        return Response.json(entry.file)
+      }
       assert.equal(searchParams.get('uploadType'), 'media')
       entry.data = Buffer.from(body)
       return Response.json(entry.file)
@@ -61,6 +72,11 @@ function fakeDrive() {
       return new Response(null, { status: 204 })
     }
     assert.equal(searchParams.get('alt'), 'media')
+    if (headers?.Range) {
+      const [, start, end] = /bytes=(\d+)-(\d+)/.exec(headers.Range)
+      const data = entry.data.subarray(+start, +end + 1)
+      return new Response(data, { status: 206, headers: { 'content-length': String(data.length) } })
+    }
     return new Response(entry.data)
   }
   return { request, entries, folder }
@@ -77,8 +93,9 @@ async function start(t, drive, adminPassword) {
   })
   const api = (path, cookie = '', body, method = body ? 'POST' : 'GET') => {
     const zip = Buffer.isBuffer(body)
+    const binary = path.startsWith('uploads/') ? 'application/octet-stream' : 'application/zip'
     return fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
-      method, headers: { cookie, 'X-ZipBox': '1', 'Content-Type': zip ? 'application/zip' : 'application/json' },
+      method, headers: { cookie, 'X-ZipBox': '1', 'Content-Type': zip ? binary : 'application/json' },
       body: zip ? body : JSON.stringify(body),
     })
   }
@@ -122,6 +139,62 @@ test('Drive adapter preserves accounts and ZIPs after a cold start, not session 
   assert.equal((await api('files', fresh)).status, 401)
   assert.equal((await api('login', '', user)).status, 401)
   assert.equal((await (await api('files', await login(reset))).json()).rows.length, 1)
+})
+
+test('Drive chunks reserve shared space, enforce ownership, validate and publish only whole ZIPs', async t => {
+  const drive = fakeDrive()
+  const { api, admin, login } = await start(t, drive, randomUUID())
+  const account = { login: 'other', password: randomUUID() }
+  await api('users', admin, account)
+  const other = await login(account)
+  const { quota, partSize } = await (await api('files', admin)).json()
+  assert.equal(quota, 10_000_000_000)
+  const begin = size => api('uploads', admin, { name: 'large.zip', size })
+  const all = await (await begin(quota)).json()
+  assert.equal((await begin(22)).status, 507)
+  assert.equal((await api('uploads/' + all.token, other)).status, 404)
+  await api('uploads/' + all.token, admin, undefined, 'DELETE')
+  assert.equal((await begin(quota + 1)).status, 507)
+  // One stored member with its directory in the next part.
+  const zip = Buffer.alloc(partSize + 100)
+  zip.writeUInt32LE(0x04034b50)
+  zip.writeUInt16LE(20, 4)
+  zip.writeUInt32LE(crc32(zip.subarray(31, partSize + 31)), 14)
+  zip.writeUInt32LE(partSize, 18)
+  zip.writeUInt32LE(partSize, 22)
+  zip.writeUInt16LE(1, 26)
+  zip.write('x', 30)
+  const directory = partSize + 31
+  zip.writeUInt32LE(0x02014b50, directory)
+  zip.copy(zip, directory + 6, 4, 30)
+  zip.write('x', directory + 46)
+  const end = directory + 47
+  zip.writeUInt32LE(0x06054b50, end)
+  zip.writeUInt16LE(1, end + 8)
+  zip.writeUInt16LE(1, end + 10)
+  zip.writeUInt32LE(47, end + 12)
+  zip.writeUInt32LE(directory, end + 16)
+  const path = 'uploads/' + (await (await begin(zip.length)).json()).token
+  const first = await api(path + '?offset=0', admin, zip.subarray(0, partSize))
+  assert.equal((await first.json()).offset, partSize)
+  assert.equal((await (await api('files', admin)).json()).rows.length, 0)
+  assert.equal((await api(path + '?offset=' + partSize, other, zip.subarray(partSize))).status, 404)
+  assert.equal((await api(path + '?offset=' + partSize, admin, zip.subarray(partSize))).status, 200)
+  const waitForCheck = async path => {
+    for (let i = 0; i < 50; i++) {
+      const res = await api(path, admin)
+      if (!res.ok || !(await res.clone().json()).verifying) return res
+    }
+    assert.fail('Validation did not finish')
+  }
+  const { id } = await (await waitForCheck(path)).json()
+  assert.ok(id)
+  assert.equal((await (await api('files', other)).json()).rows.length, 0)
+  assert.equal((await (await api('files', admin)).json()).available, quota - zip.length)
+  const broken = 'uploads/' + (await (await begin(35)).json()).token
+  await api(broken + '?offset=0', admin, zip.subarray(0, 35))
+  assert.equal((await waitForCheck(broken)).status, 400)
+  assert.equal(drive.entries.size, 2)
 })
 
 test('Drive rejects shared, trashed or unrelated storage folders', async () => {

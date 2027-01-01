@@ -23,4 +23,4 @@ services:
       - key: R2_SECRET_ACCESS_KEY
         sync: false
       - key: STORAGE_LIMIT_MB
-        value: "9000"
+        value: "10000"

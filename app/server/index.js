@@ -34,7 +34,7 @@ const app = await createApp({
   store,
   adminPassword: env.ADMIN_PASSWORD,
   secure: production, dev, temporary,
-  quota: Number(env.STORAGE_LIMIT_MB || 9000) * 1_000_000,
+  quota: Number(env.STORAGE_LIMIT_MB || 10000) * 1_000_000,
 })
 if (dev) {
   const { createServer } = await import('vite')

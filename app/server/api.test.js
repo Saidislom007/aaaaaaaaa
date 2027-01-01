@@ -132,12 +132,14 @@ async function* zipStream(size) {
   yield end
 }
 
-test('100 MB inclusive with a streamed body, even without Content-Length', async t => {
-  const { api, admin } = await setup(t)
-  for (const [size, status] of [[100_000_000, 201], [100_000_001, 413]]) {
+test('a single streamed ZIP can occupy the entire quota, including above 100 MB', async t => {
+  const { api, admin } = await setup(t, 100_000_001)
+  for (const [size, status] of [[100_000_001, 201], [100_000_002, 413]]) {
     const response = await api('files?name=large.zip', admin, zipStream(size))
     assert.equal(response.status, status, await response.text())
   }
-  const { rows } = await (await api('files', admin)).json()
-  assert.deepEqual(rows.map(row => row.size), [100_000_000])
+  const { rows, quota, available } = await (await api('files', admin)).json()
+  assert.equal(quota, 100_000_001)
+  assert.equal(available, 0)
+  assert.deepEqual(rows.map(row => row.size), [quota])
 })

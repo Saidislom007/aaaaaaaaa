@@ -1,6 +1,8 @@
 # ZipBox
 
-Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chiradi. Bitta arxiv hajmi ko‘pi bilan **100 MB** (100 000 000 bayt). Server hajm, kengaytma, ZIP sarlavhalari va katalogini tekshiradi. Arxivlar ochilmaydi. Virus tekshiruvi va arxiv ichidagi fayllar yaxlitligi tekshiruvi yo‘q.
+Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chiradi. Barcha hisoblar ZIP fayllar uchun jami **10 GB** (10 000 000 000 bayt) joydan foydalanadi. Bitta arxiv uchun alohida hajm chegarasi yo‘q. Fayl qolgan bo‘sh joyga sig‘ishi kerak. Server hajm, kengaytma, ZIP sarlavhalari va katalogini tekshiradi. Arxivlar ochilmaydi. Virus tekshiruvi va arxiv ichidagi fayllar yaxlitligi tekshiruvi yo‘q.
+
+Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Yuklash tugaguncha sahifani ochiq qoldiring. Yuklash uzilsa yoki server qayta ishga tushsa, faylni qayta tanlang. Boshlangan yuklash uchun joy ajratiladi. Faol bo‘lmagan yuklash 30 daqiqada bekor qilinadi.
 
 ## Admin panel
 
@@ -46,7 +48,7 @@ Render’da qo‘lda sozlash uchun **Web Service**, **Node**, **Free**, Root Dir
 ### Kvota va ishlash tezligi
 
 - [R2 Standard bepul kvotasi](https://developers.cloudflare.com/r2/pricing/) oyiga 10 GB-oy, 1 million A va 10 million B toifadagi so‘rov. Ular Cloudflare hisobi bo‘yicha umumiy. Kvotadan oshsa to‘lov chiqishi mumkin. Yangi xizmat uchun R2 ulashda to‘lov usuli so‘ralishi mumkin.
-- `STORAGE_LIMIT_MB=9000` bitta serverdagi barcha foydalanuvchilarning ZIP fayllariga umumiy 9 GB joy ajratadi. Boshqa bucketlar, so‘rovlar va trafikni shu limit qamramaydi. Render va R2 sarfini nazorat qiling. R2 Lifecycle orqali faqat `sessions/` prefiksini 8 kundan keyin avtomatik tozalash mumkin.
+- `STORAGE_LIMIT_MB=10000` bitta serverdagi barcha foydalanuvchilarning ZIP fayllariga umumiy 10 GB joy ajratadi. Boshqa bucketlar, so‘rovlar va trafikni shu limit qamramaydi. Render va R2 sarfini nazorat qiling. R2 Lifecycle orqali faqat `sessions/` prefiksini 8 kundan keyin avtomatik tozalash mumkin.
 - Fayllar Node orqali bo‘laklab uzatiladi. Yuklash vaqtida vaqtinchalik disk ishlatiladi. Muvaffaqiyat faqat omborga yozilgandan keyin ko‘rsatiladi. Uzilgan yuklashni qaytadan boshlang. Yuklab olishlar Render tashqi trafik kvotasiga kiradi.
 - Render Free 15 daqiqa faollik bo‘lmasa uyquga ketadi. Keyingi ochilish [taxminan bir daqiqa](https://render.com/docs/free) olishi mumkin. Oddiy sessiya 12 soatgacha, **Meni eslab qolish** bilan 7 kungacha ishlaydi. Server qayta ishga tushganda admin qayta kiradi.
 

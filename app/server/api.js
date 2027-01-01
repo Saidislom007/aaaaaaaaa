@@ -9,15 +9,14 @@ import express from 'express'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
-import yauzl from 'yauzl'
+import { checkName, installUploads, partSize, validateArchive } from './uploads.js'
 import { duplicate, missing } from './storage.js'
 
 const derive = promisify(scrypt)
 const digest = value => createHash('sha256').update(value).digest('hex')
-const maxSize = 100_000_000
 const hashOptions = { N: 32768, maxmem: 48 * 1024 ** 2 }
 const namePattern = /^[a-z0-9_][a-z0-9_.-]{2,31}$/
-const tooLarge = 'Fayl hajmi 100 MB dan oshmasligi kerak.'
+const tooLarge = 'Fayl ombor hajmidan katta.'
 const unauthorized = 'Qaytadan tizimga kiring.'
 const busy = 'Server band. Birozdan so‘ng qayta urinib ko‘ring.'
 const fail = (status, message) => { throw Object.assign(new Error(message), { status, public: true }) }
@@ -33,22 +32,7 @@ async function credentials(password) {
   return { salt, hash, version: randomUUID() }
 }
 
-async function validateArchive(path) {
-  let zip
-  try {
-    zip = await yauzl.openPromise(path)
-    // Inspect directory and local headers lazily. Never extract untrusted content.
-    for await (const entry of zip.eachEntry()) {
-      await zip.readLocalFileHeaderPromise(entry, { minimal: true })
-    }
-  } catch {
-    fail(400, 'ZIP arxivni o‘qib bo‘lmadi. Faylni tekshiring.')
-  } finally {
-    zip?.close()
-  }
-}
-
-async function receive(req, path) {
+async function receive(req, path, maxSize) {
   let size = 0
   let signature = Buffer.alloc(0)
   async function* chunks() {
@@ -76,7 +60,7 @@ function pageOf(req, rows, fields) {
   return { rows: filtered.slice((page - 1) * 12, page * 12), page, pages }
 }
 
-export async function createApp({ store, adminPassword, secure = false, dev = false, temporary = false, quota = 9_000_000_000 }) {
+export async function createApp({ store, adminPassword, secure = false, dev = false, temporary = false, quota = 10_000_000_000 }) {
   if (!Number.isSafeInteger(quota) || quota < 1) throw Error('STORAGE_LIMIT_MB noto‘g‘ri')
   const admin = await credentials(adminPassword)
   const account = login => login === 'admin' ? admin : store.read(userKey(login))
@@ -174,40 +158,35 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     res.status(reset ? 200 : 201).json({ login })
   })
 
+  const uploads = installUploads(api, store, quota)
   api.get('/files', async (req, res) => {
     const prefix = filePrefix(req.login)
-    const rows = (await store.list(prefix)).map(({ key, date, size }) => {
+    const files = await store.list('files/')
+    const used = files.reduce((sum, entry) => sum + entry.size, 0)
+    const available = Math.max(0, quota - used - uploads.reserved())
+    const rows = files.filter(({ key }) => key.startsWith(prefix)).map(({ key, date, size }) => {
       const id = key.slice(prefix.length)
       return { id, date, size, name: Buffer.from(id.slice(37), 'base64url').toString() }
     })
-    res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary })
+    res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary, quota, available,
+      partSize: store.beginUpload ? partSize : null })
   })
 
-  // Serialize quota checks and commits on the single free Render instance.
-  let lastCommit = Promise.resolve()
   let uploading = 0
   api.post('/files', async (req, res) => {
-    if (Number(req.get('Content-Length')) > maxSize) fail(413, tooLarge)
+    if (Number(req.get('Content-Length')) > quota) fail(413, tooLarge)
     const name = req.query.name
-    if (typeof name !== 'string' || !/^.+\.zip$/i.test(name) || /[\\/:*?"<>|\p{Cc}]/u.test(name)
-      || Buffer.byteLength(name) > 150 || !req.is('application/zip')) {
-      fail(400, 'Faqat .zip fayl tanlang. Fayl nomi 150 baytdan oshmasin.')
-    }
+    checkName(name)
+    if (!req.is('application/zip')) fail(400, 'Faqat .zip fayl tanlang.')
     if (uploading >= 3) fail(503, busy)
     uploading++
     let temp
     try {
       temp = await mkdtemp(join(tmpdir(), 'zipbox-'))
       const path = join(temp, 'archive')
-      const size = await receive(req, path)
+      const size = await receive(req, path, quota)
       const id = randomUUID() + '.' + Buffer.from(name).toString('base64url')
-      const commit = lastCommit.then(async () => {
-        const used = (await store.list('files/')).reduce((sum, f) => sum + f.size, 0)
-        if (used + size > quota) fail(507, 'Omborda bo‘sh joy yetarli emas. Admin bilan bog‘laning.')
-        await store.save(filePrefix(req.login) + id, path, size)
-      })
-      lastCommit = commit.catch(() => {})
-      await commit
+      await uploads.save(filePrefix(req.login) + id, path, size)
       res.status(201).json({ id })
     } finally {
       uploading--

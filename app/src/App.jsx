@@ -65,7 +65,7 @@ function SignIn({ onSuccess }) {
       </section>
       <aside>
         <img src={artwork} alt=""/>
-        <div><h2>ZIP fayllaringiz bir joyda</h2><p>Har bir fayl uchun <b>100 MB</b> gacha</p></div>
+        <div><h2>ZIP fayllaringiz bir joyda</h2><p>Umumiy saqlash hajmi <b>10 GB</b></p></div>
       </aside>
     </div>
   </main>
