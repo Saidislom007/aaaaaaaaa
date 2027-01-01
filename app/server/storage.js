@@ -98,7 +98,7 @@ export function r2Store(env) {
       return rows
     },
     save: (Key, source, size) => send(PutObjectCommand, {
-      Key, Body: createReadStream(source), ContentLength: size, ContentType: 'application/zip',
+      Key, Body: createReadStream(source), ContentLength: size, ContentType: 'application/octet-stream',
     }),
     async archive(Key) {
       const { ContentLength: size } = await send(HeadObjectCommand, { Key })

@@ -9,6 +9,7 @@ import express from 'express'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
+import { isZip } from './fileTypes.js'
 import { checkFileSize, checkName, installUploads, maxFileSize, partSize, previewArchive, validateArchive } from './uploads.js'
 import { notifications } from './notifications.js'
 import { duplicate, missing } from './storage.js'
@@ -35,7 +36,7 @@ async function credentials(password) {
   return { salt, hash, version: randomUUID() }
 }
 
-async function receive(req, path, maxSize) {
+async function receive(req, path, maxSize, zip) {
   let size = 0
   let signature = Buffer.alloc(0)
   async function* chunks() {
@@ -43,13 +44,15 @@ async function receive(req, path, maxSize) {
       size += chunk.length
       checkFileSize(size)
       if (size > maxSize) fail(413, tooLarge)
-      if (signature.length < 4) signature = Buffer.concat([signature, chunk.subarray(0, 4 - signature.length)])
+      if (zip && signature.length < 4) signature = Buffer.concat([signature, chunk.subarray(0, 4 - signature.length)])
       yield chunk
     }
   }
   await pipeline(chunks(), createWriteStream(path, { flags: 'wx', mode: 0o600 }))
-  if (!['504b0304', '504b0506'].includes(signature.toString('hex'))) fail(400, 'ZIP fayl tanlang.')
-  await validateArchive(path)
+  if (zip) {
+    if (!['504b0304', '504b0506'].includes(signature.toString('hex'))) fail(400, 'ZIP arxivni tekshiring.')
+    await validateArchive(path)
+  }
   return size
 }
 
@@ -282,14 +285,14 @@ export async function createApp({ store, adminPassword, bot = null, secure = fal
     if (length > quota) fail(413, tooLarge)
     const name = req.query.name
     checkName(name)
-    if (!req.is('application/zip')) fail(400, 'Faqat .zip fayl tanlang.')
+    if (!req.is(['application/octet-stream', 'application/zip'])) fail(400, 'Faylni ikkilik formatda yuboring.')
     if (uploading >= 3) fail(503, busy)
     uploading++
     let temp
     try {
       temp = await mkdtemp(join(tmpdir(), 'zipbox-'))
-      const path = join(temp, 'archive')
-      const size = await receive(req, path, quota)
+      const path = join(temp, 'file')
+      const size = await receive(req, path, quota, isZip(name))
       const id = randomUUID() + '.' + Buffer.from(name).toString('base64url')
       await uploads.save(req.login, id, path, size)
       res.status(201).json({ id })
@@ -305,6 +308,7 @@ export async function createApp({ store, adminPassword, bot = null, secure = fal
   })
   installLibrary(api, { store, library, hashPassword, audit })
   api.get('/files/:id/preview', async (req, res) => {
+    if (!isZip(fileName(req.params.id))) fail(415, 'Faqat ZIP arxiv tarkibini ko‘rish mumkin.')
     res.json(await previewArchive(await store.archive(req.fileKey), req.query.page))
   })
   api.get('/files/:id', (req, res) => download(store, req.login, req.params.id, res))

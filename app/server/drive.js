@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
+import { fileType, validFileName } from './fileTypes.js'
 import { OAuth2Client } from 'google-auth-library'
 
 const files = 'https://www.googleapis.com/drive/v3/files'
@@ -93,9 +94,9 @@ export async function driveStore(folderId, sessions, request) {
             !/^[a-z0-9_][a-z0-9_.-]{2,31}$/.test(p.login)) invalid()
         let key = 'users/u-' + p.login + '.json'
         if (kind === 'library') key = 'library/u-' + p.login + '.json'
+        // Keep the original Drive metadata kind for all user files, including pre-existing ZIPs.
         if (kind === 'zip') {
-          if (!/^[a-f0-9-]{36}$/.test(p.uuid) || !/^.+\.zip$/i.test(file.name) ||
-              /[\\/:*?"<>|\p{Cc}]/u.test(file.name) || Buffer.byteLength(file.name) > 150) invalid()
+          if (!/^[a-f0-9-]{36}$/.test(p.uuid) || !validFileName(file.name)) invalid()
           key = 'files/u-' + p.login + '/' + p.uuid + '.' + Buffer.from(file.name).toString('base64url')
         }
         if (!Number.isSafeInteger(Number(file.size)) || Number(file.size) < 0) invalid()
@@ -136,7 +137,7 @@ export async function driveStore(folderId, sessions, request) {
   async function create(name, appProperties, mimeType, body, size) {
     const location = await initiate(name, appProperties, mimeType, size)
     const res = await request(location, {
-      method: 'PUT', duplex: 'half', body: body(),
+      method: 'PUT', duplex: 'half', body: size ? body() : undefined,
       headers: { 'Content-Type': mimeType, 'Content-Length': String(size) },
     })
     const result = await res.json()
@@ -156,12 +157,12 @@ export async function driveStore(folderId, sessions, request) {
 
   // Keep the resumable URL on the server. Only validated uploads become visible to users.
   async function beginUpload(name, login, uuid, size, savedLocation) {
-    const location = savedLocation || await initiate(name, { kind: 'pending', login, uuid }, 'application/zip', size)
+    const location = savedLocation || await initiate(name, { kind: 'pending', login, uuid }, fileType(name), size)
     let id
     async function send(start, data) {
       const range = data ? start + '-' + (start + data.length - 1) : '*'
       const response = await request(location, {
-        method: 'PUT', body: data, headers: { 'Content-Type': 'application/zip',
+        method: 'PUT', body: data, headers: { 'Content-Type': fileType(name),
           'Content-Length': String(data?.length || 0), 'Content-Range': 'bytes ' + range + '/' + size },
       })
       if (response.status === 308) {
@@ -243,7 +244,7 @@ export async function driveStore(folderId, sessions, request) {
       const [, owner, id] = key.split('/')
       const name = Buffer.from(id.slice(37), 'base64url').toString()
       return create(name, { kind: 'zip', login: owner.slice(2), uuid: id.slice(0, 36) },
-        'application/zip', () => createReadStream(path), size)
+        fileType(name), () => createReadStream(path), size)
     },
     async archive(key) {
       const entry = await lookup(key)

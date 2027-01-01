@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isZip, validFileName } from './fileTypes.js'
 import yauzl from 'yauzl'
 import express from 'express'
 import { enabled, fileName, filePrefix, fail } from './library.js'
@@ -6,7 +7,7 @@ import { enabled, fileName, filePrefix, fail } from './library.js'
 export const maxFileSize = 300_000_000
 
 export function checkFileSize(size) {
-  if (size > maxFileSize) fail(413, 'Bitta ZIP fayl hajmi 300 MB dan oshmasligi kerak.')
+  if (size > maxFileSize) fail(413, 'Bitta fayl hajmi 300 MB dan oshmasligi kerak.')
 }
 
 export const partSize = 16 * 1024 * 1024
@@ -15,8 +16,7 @@ const full = 'Omborda bo‘sh joy yetarli emas.'
 const badZip = 'ZIP arxivni o‘qib bo‘lmadi. Faylni tekshiring.'
 
 export function checkName(name) {
-  if (typeof name !== 'string' || !/^.+\.zip$/i.test(name) || /[\\/:*?"<>|\p{Cc}]/u.test(name)
-      || Buffer.byteLength(name) > 150) fail(400, 'Faqat .zip fayl tanlang. Fayl nomi 150 baytdan oshmasin.')
+  if (!validFileName(name)) fail(400, 'Fayl nomi noto‘g‘ri yoki 150 baytdan uzun. Papkani ZIP yoki RAR qilib yuklang.')
 }
 
 // yauzl reads the central directory and local headers, without extracting any contents.
@@ -139,7 +139,8 @@ export function installUploads(api, store, quota, { account, library, notify }) 
   api.post(['/uploads', '/uploads/restore'], async (req, res) => {
     const { size, name } = req.body || {}
     checkName(name)
-    if (!Number.isSafeInteger(size) || size < 22) fail(400, badZip)
+    if (!Number.isSafeInteger(size) || size < 1) fail(400, 'Fayl hajmi noto‘g‘ri.')
+    if (isZip(name) && size < 22) fail(400, badZip)
     checkFileSize(size)
     if (size > quota) fail(507, full)
     const login = req.login
@@ -188,7 +189,7 @@ export function installUploads(api, store, quota, { account, library, notify }) 
   }
   async function finish(job) {
     try {
-      await validateArchive(null, job.upload, job.size)
+      if (isZip(fileName(job.id))) await validateArchive(null, job.upload, job.size)
       await serialize(async () => {
         const usage = await checkSpace(job.size, job.login, job)
         await job.upload.publish()
@@ -197,7 +198,7 @@ export function installUploads(api, store, quota, { account, library, notify }) 
       })
     } catch (e) {
       job.error = e
-      await job.upload.discard().catch(() => console.error('ZipBox: failed to remove staged ZIP'))
+      await job.upload.discard().catch(() => console.error('ZipBox: failed to remove staged file'))
     } finally {
       job.finished = true
       await forget(job).catch(() => console.error("ZipBox: stale upload record"))
@@ -235,7 +236,7 @@ export function installUploads(api, store, quota, { account, library, notify }) 
     const start = Number(req.query.offset)
     if (job.busy || start !== job.offset || job.finished || job.verifying) return res.status(409).json({ offset: job.offset })
     if (req.body?.length !== Math.min(partSize, job.size - start)) fail(400, 'Bo‘lak hajmi noto‘g‘ri.')
-    if (!start && !['504b0304', '504b0506'].includes(req.body.subarray(0, 4).toString('hex'))) fail(400, badZip)
+    if (!start && isZip(fileName(job.id)) && !['504b0304', '504b0506'].includes(req.body.subarray(0, 4).toString('hex'))) fail(400, badZip)
     job.busy = true
     clearTimeout(job.timer)
     try {

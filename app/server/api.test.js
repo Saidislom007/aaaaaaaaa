@@ -23,9 +23,9 @@ async function setup(t, quota, temporary = false, bot) {
   })
   const base = 'http://127.0.0.1:' + server.address().port + '/api/'
   const api = (path, cookie = '', data, method = data ? 'POST' : 'GET') => {
-    const zip = data && (Buffer.isBuffer(data) || data[Symbol.asyncIterator])
-    const headers = { cookie, 'X-ZipBox': '1', 'Content-Type': zip ? 'application/zip' : 'application/json' }
-    return fetch(base + path, { method, headers, body: zip ? data : JSON.stringify(data), duplex: 'half' })
+    const binary = data && (Buffer.isBuffer(data) || data[Symbol.asyncIterator])
+    const headers = { cookie, 'X-ZipBox': '1', 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }
+    return fetch(base + path, { method, headers, body: binary ? data : JSON.stringify(data), duplex: 'half' })
   }
   async function login(name, password) {
     const res = await api('login', '', { login: name, password, remember: true })
@@ -75,7 +75,7 @@ test('private file listing, ZIP validation, filtering, download and deletion', a
   await api('users', admin, data)
   const user = await login(data.login, data.password)
   const send = (name, bytes) => api('files?name=' + encodeURIComponent(name), user, bytes)
-  assert.equal((await send('b.rar', emptyZip)).status, 400)
+  assert.equal((await send('subfolder/b.rar', emptyZip)).status, 400)
   assert.equal((await send('b.zip', Buffer.from('invalid'))).status, 400)
   assert.equal((await send('b.zip', Buffer.from('504b0304', 'hex'))).status, 400)
   const res = await send('Fayl 1.zip', emptyZip)
@@ -286,4 +286,42 @@ test('Telegram notices require a private opt-in, respect devices and quota, and 
   assert.equal((await api('telegram', session, undefined, 'DELETE')).status, 204)
   await login('')
   assert.equal(messages.length, 4)
+})
+
+test('mixed file formats are private attachments, including tiny, extensionless and shared files', async t => {
+  const { api, admin } = await setup(t)
+  const samples = [
+    ['loyiha.RAR', Buffer.from('526172211a070100', 'hex')],
+    ['Hujjat №1.docx', Buffer.from('document')],
+    ['photo.jpg', Buffer.from([255, 216, 255, 217])],
+    ['backup.7z', Buffer.from([55, 122, 188, 175, 39, 28])],
+    ['index.html', Buffer.from('<p>Example</p>')],
+    ['README', Buffer.from('x')], ['empty.txt', Buffer.alloc(0)],
+  ]
+  for (const [name, bytes] of samples) {
+    const res = await api('files?name=' + encodeURIComponent(name), admin, bytes)
+    assert.equal(res.status, 201, name)
+    const { id } = await res.json()
+    const path = 'files/' + id
+    assert.equal((await api(path + '/preview', admin)).status, 415)
+    const download = await api(path, admin)
+    assert.match(download.headers.get('content-disposition'), /^attachment;/)
+    assert.equal(download.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(download.headers.get('content-type'), name.endsWith('RAR') ? 'application/vnd.rar' : 'application/octet-stream')
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes)
+    if (name === 'index.html') {
+      const password = randomUUID()
+      const link = await (await api(path + '/share', admin, { hours: 1, password })).json()
+      const { ticket } = await (await api('shared', '', { ...link, password })).json()
+      const shared = await api('download/' + ticket)
+      assert.equal(shared.headers.get('content-type'), 'application/octet-stream')
+      assert.match(shared.headers.get('content-disposition'), /^attachment;/)
+      assert.deepEqual(Buffer.from(await shared.arrayBuffer()), bytes)
+    }
+  }
+  const { rows } = await (await api('files', admin)).json()
+  assert.deepEqual(rows.map(f => f.name).sort(), samples.map(([name]) => name).sort())
+  for (const bad of ['.', '..', 'folder/file', 'folder\\file', 'a\nb', 'x'.repeat(151)]) {
+    assert.equal((await api('files?name=' + encodeURIComponent(bad), admin, Buffer.from('x'))).status, 400)
+  }
 })

@@ -101,7 +101,7 @@ export function notifications(bot, library, cookie) {
     const personalWarning = limit && crossed(own, limit)
     const { telegram } = await library.read(login)
     if (telegram) {
-      await send(telegram.chat, 'ZIP fayl yuklandi (' + (size / 1e6).toFixed(2) + ' MB).')
+      await send(telegram.chat, 'Fayl yuklandi (' + (size / 1e6).toFixed(2) + ' MB).')
       if (personalWarning || globalWarning) {
         await send(telegram.chat, (personalWarning ? 'Shaxsiy' : 'Umumiy') + ' xotiraning kamida 90% band.')
       }

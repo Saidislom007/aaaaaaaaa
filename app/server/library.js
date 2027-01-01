@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { rateLimit } from 'express-rate-limit'
 import { pipeline } from 'node:stream/promises'
+import { fileType } from './fileTypes.js'
 import { missing } from './storage.js'
 
 export const filePrefix = login => 'files/u-' + login + '/'
@@ -68,7 +69,8 @@ export function libraryFor(store) {
 
 export async function download(store, login, id, res) {
   const { body, size } = await store.open(filePrefix(login) + id)
-  res.attachment(fileName(id)).type('application/zip').set('Content-Length', String(size))
+  const name = fileName(id)
+  res.attachment(name).type(fileType(name)).set('Content-Length', String(size))
   await pipeline(body, res)
 }
 

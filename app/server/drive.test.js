@@ -93,7 +93,7 @@ async function start(t, drive, adminPassword) {
   })
   const api = (path, cookie = '', body, method = body ? 'POST' : 'GET') => {
     const zip = Buffer.isBuffer(body)
-    const binary = path.startsWith('uploads/') ? 'application/octet-stream' : 'application/zip'
+    const binary = path.startsWith('uploads/') || !path.endsWith('.zip') ? 'application/octet-stream' : 'application/zip'
     return fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, {
       method, headers: { cookie, 'X-ZipBox': '1', 'Content-Type': zip ? binary : 'application/json' },
       body: zip ? body : JSON.stringify(body),
@@ -270,4 +270,33 @@ test('remembered logins survive sleep until logout or admin password change', as
   assert.equal((await changed.api('me', cookie)).status, 401)
   assert.equal((await second.api('logout', cookie, {})).status, 204)
   assert.equal((await first.api('me', cookie)).status, 401)
+})
+
+test('Drive returns mixed files after restart, including a resumed non-ZIP transfer', async t => {
+  const drive = fakeDrive()
+  const password = randomUUID()
+  const first = await start(t, drive, password)
+  const rar = Buffer.from('526172211a070100', 'hex')
+  const direct = await first.api('files?name=photo.rar', first.admin, rar)
+  assert.equal(direct.status, 201)
+  const data = { name: 'movie.mp4', size: 16 * 1024 * 1024 + 3 }
+  const bytes = Buffer.alloc(data.size, 11)
+  const { token, partSize } = await (await first.api('uploads', first.admin, data)).json()
+  const path = 'uploads/' + token
+  assert.equal((await first.api(path + '?offset=0', first.admin, bytes.subarray(0, partSize))).status, 200)
+  first.server.close()
+  const { api, admin } = await start(t, drive, password)
+  const resumed = await (await api('uploads/restore', admin, { token, ...data })).json()
+  assert.equal(resumed.offset, partSize)
+  assert.equal((await api(path + '?offset=' + partSize, admin, bytes.subarray(partSize))).status, 200)
+  for (let i = 0; i < 30; i++) {
+    if ((await (await api(path, admin)).json()).id) break
+  }
+  const { rows, available } = await (await api('files', admin)).json()
+  assert.equal(available, 10_000_000_000 - rar.length - bytes.length)
+  assert.deepEqual(rows.map(r => r.name).sort(), ['movie.mp4', 'photo.rar'])
+  for (const row of rows) {
+    const res = await api('files/' + row.id, admin)
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), row.name === data.name ? bytes : rar)
+  }
 })
