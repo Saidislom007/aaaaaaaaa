@@ -49,25 +49,6 @@ nav button:hover { color: #de4900 }
 .storage-warning { background: #fff5e6; color: #793600; padding: 14px 18px; border-radius: 10px; margin-bottom: 20px; line-height: 1.5 }
 .title, .tools { justify-content: space-between; gap: 16px; flex-wrap: wrap }
 .title { margin-bottom: 24px }
-.telegram-shortcut {
-  display: inline-flex;
-  align-items: stretch;
-  color: #086a9f;
-  background: white;
-  border: 1px solid #bdd9ed;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 650;
-}
-.telegram-shortcut a { padding: 0 12px; gap: 7px; border-radius: 9px 0 0 9px }
-.telegram-shortcut button { min-width: 42px; min-height: 42px; border-left: 1px solid #d5e5f1; border-radius: 0 9px 9px 0 }
-.telegram-shortcut :is(a,button):hover { background: #ecf7ff }
-.telegram-shortcut svg { width: 18px; height: 18px }
-.telegram-shortcut a svg:last-child { width: 15px; height: 15px }
-.telegram-help h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 16px }
-.telegram-help h3 svg { color: #086a9f }
-.telegram-help p { margin-bottom: 18px; font-size: 15px }
-.telegram-help a { width: 100% }
 .drop {
   border: 1.5px dashed #ff803d;
   background: #fff8f3;
@@ -171,9 +152,6 @@ dialog p { margin-bottom: 24px; overflow-wrap: anywhere }
   dialog h2 { font-size: 21px }
 }
 @media (max-width: 380px) {
-  .workspace > .title { gap: 8px }
-  .telegram-shortcut a { padding: 0 8px; gap: 5px; font-size: 13px }
-  .telegram-shortcut a svg:last-child { display: none }
   .hint { font-size: 12px; gap: 5px }
   .brand { font-size: 24px }
   .login-form h1 { font-size: 29px }
