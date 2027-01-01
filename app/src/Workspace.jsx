@@ -10,6 +10,7 @@ import LibraryForm from './LibraryForm'
 const dates = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 
 function formatSize(n) {
+  if (n >= 1e6 && n < 1e9 && n % 1e6 === 0) return n / 1e6 + ' MB'
   if (n >= 1e9) return Math.floor(n / 1e7) / 100 + ' GB'
   if (n < 1000) return n + ' B'
   return n < 1e6 ? (n / 1000).toFixed(1) + ' KB' : (n / 1e6).toFixed(1) + ' MB'
@@ -62,6 +63,7 @@ function Uploader({ refresh, storage, login, folder }) {
       queueMicrotask(next)
     }
     if (!/\.zip$/i.test(file.name) || file.size < 22) return skip('Yaroqli ZIP fayl tanlang.')
+    if (file.size > storage.maxFileSize) return skip('Bitta ZIP fayl hajmi ' + formatSize(storage.maxFileSize) + ' dan oshmasligi kerak.')
     if (file.size > storage.limit) return skip('Fayl sizga ajratilgan joydan katta.')
     const parts = storage.partSize && file.size > storage.partSize
     const destination = current.folder
@@ -122,6 +124,7 @@ function Uploader({ refresh, storage, login, folder }) {
         {!job.paused && job.bytes < job.file.size && <span>{job.speed}</span>}
       </div> : <div>
         <strong>ZIP fayllarni shu yerga tashlang</strong>
+        <span>Har bir ZIP fayl uchun {formatSize(storage.maxFileSize)} gacha</span>
         <span>Jami {formatSize(storage.quota)} · {formatSize(storage.available)} bo‘sh</span>
         {storage.limit < storage.quota && <span>Shaxsiy limit · {formatSize(storage.ownUsed)} / {formatSize(storage.limit)}</span>}
       </div>}

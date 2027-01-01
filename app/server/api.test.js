@@ -144,6 +144,18 @@ test('a single streamed ZIP can occupy the entire quota, including above 100 MB'
   assert.deepEqual(rows.map(row => row.size), [quota])
 })
 
+test('streaming allows 300 MB per ZIP and rejects a single extra byte without consuming quota', async t => {
+  const { api, admin } = await setup(t)
+  for (const [size, status] of [[300_000_000, 201], [300_000_001, 413]]) {
+    const res = await api('files?name=boundary.zip', admin, zipStream(size))
+    assert.equal(res.status, status, await res.text())
+  }
+  const { rows, maxFileSize, available } = await (await api('files', admin)).json()
+  assert.equal(maxFileSize, 300_000_000)
+  assert.equal(available, 9_700_000_000)
+  assert.deepEqual(rows.map(row => row.size), [maxFileSize])
+})
+
 test('account limits, login times, blocking and expiry are enforced on the server', async t => {
   const { api, admin, login } = await setup(t)
   assert.equal((await api('health')).status, 200)

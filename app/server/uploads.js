@@ -3,6 +3,12 @@ import yauzl from 'yauzl'
 import express from 'express'
 import { enabled, fileName, filePrefix, fail } from './library.js'
 
+export const maxFileSize = 300_000_000
+
+export function checkFileSize(size) {
+  if (size > maxFileSize) fail(413, 'Bitta ZIP fayl hajmi 300 MB dan oshmasligi kerak.')
+}
+
 export const partSize = 16 * 1024 * 1024
 const full = 'Omborda bo‘sh joy yetarli emas.'
 
@@ -134,6 +140,7 @@ export function installUploads(api, store, quota, { account, library, notify }) 
     const { size, name } = req.body || {}
     checkName(name)
     if (!Number.isSafeInteger(size) || size < 22) fail(400, badZip)
+    checkFileSize(size)
     if (size > quota) fail(507, full)
     const login = req.login
     const restore = req.path === '/uploads/restore'

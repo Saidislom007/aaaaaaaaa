@@ -1,6 +1,6 @@
 # ZipBox
 
-Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chiradi. Barcha hisoblar ZIP fayllar uchun jami **10 GB** (10 000 000 000 bayt) joydan foydalanadi. Bitta arxiv uchun alohida hajm chegarasi yo‘q. Fayl qolgan bo‘sh joyga sig‘ishi kerak. Server hajm, kengaytma, ZIP sarlavhalari va katalogini tekshiradi. Arxivlar ochilmaydi. Virus tekshiruvi va arxiv ichidagi fayllar yaxlitligi tekshiruvi yo‘q.
+Har bir hisob o‘z ZIP fayllarini yuklaydi, qidiradi, yuklab oladi va o‘chiradi. Barcha hisoblar ZIP fayllar uchun jami **10 GB** (10 000 000 000 bayt) joydan foydalanadi. Har bir yuklanadigan ZIP uchun limit **300 MB** (300 000 000 bayt). Bir nechta fayl tanlanganda har biri alohida tekshiriladi. Fayl qolgan bo‘sh joyga sig‘ishi kerak. Server hajm, kengaytma, ZIP sarlavhalari va katalogini tekshiradi. Arxivlar ochilmaydi. Virus tekshiruvi va arxiv ichidagi fayllar yaxlitligi tekshiruvi yo‘q.
 
 Google Drive rejimida 16 MiB dan katta arxivlar bo‘laklab yuklanadi. Tezlik va qolgan vaqt taxminiy. **Pauza** joriy bo‘lak saqlangach ishlaydi. **Davom etish** tugmasini bosing yoki sahifa yopilsa, yuklash boshlanganidan keyin 24 soat ichida shu brauzer va hisobda o‘sha o‘zgarmagan ZIP faylni qayta tanlang. Brauzerning mahalliy xotirasida davom ettirish uchun identifikator saqlanadi. 30 daqiqa faollik bo‘lmasa, ajratilgan joy bo‘shatiladi. Davom ettirganda limit qayta tekshiriladi.
 

@@ -9,7 +9,7 @@ import express from 'express'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
-import { checkName, installUploads, partSize, previewArchive, validateArchive } from './uploads.js'
+import { checkFileSize, checkName, installUploads, maxFileSize, partSize, previewArchive, validateArchive } from './uploads.js'
 import { notifications } from './notifications.js'
 import { duplicate, missing } from './storage.js'
 
@@ -41,6 +41,7 @@ async function receive(req, path, maxSize) {
   async function* chunks() {
     for await (const chunk of req.iterator({ destroyOnReturn: false })) {
       size += chunk.length
+      checkFileSize(size)
       if (size > maxSize) fail(413, tooLarge)
       if (signature.length < 4) signature = Buffer.concat([signature, chunk.subarray(0, 4 - signature.length)])
       yield chunk
@@ -270,13 +271,15 @@ export async function createApp({ store, adminPassword, bot = null, secure = fal
       return { id, date, size, until, name: fileName(id), folder: folder?.id || '', shareUntil: shares.get(id) }
     }).filter(row => trash ? row.until : !row.until && (!req.query.folder || row.folder === req.query.folder))
     res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary, quota, available,
-      limit, ownUsed, folders, count: own.length - trashCount, trashCount,
+      maxFileSize, limit, ownUsed, folders, count: own.length - trashCount, trashCount,
       partSize: store.beginUpload ? partSize : null })
   })
 
   let uploading = 0
   api.post('/files', async (req, res) => {
-    if (Number(req.get('Content-Length')) > quota) fail(413, tooLarge)
+    const length = Number(req.get('Content-Length'))
+    checkFileSize(length)
+    if (length > quota) fail(413, tooLarge)
     const name = req.query.name
     checkName(name)
     if (!req.is('application/zip')) fail(400, 'Faqat .zip fayl tanlang.')
