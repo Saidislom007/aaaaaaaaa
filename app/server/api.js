@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, scrypt, createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { pipeline } from 'node:stream/promises'
 import { createWriteStream } from 'node:fs'
@@ -12,6 +12,9 @@ import { rateLimit } from 'express-rate-limit'
 import { checkName, installUploads, partSize, validateArchive } from './uploads.js'
 import { duplicate, missing } from './storage.js'
 
+import { enabled, fail, fileName, filePrefix, download, installDownloads, installLibrary,
+  libraryFor, removeLinks, serializedByKey } from './library.js'
+
 const derive = promisify(scrypt)
 const digest = value => createHash('sha256').update(value).digest('hex')
 const hashOptions = { N: 32768, maxmem: 48 * 1024 ** 2 }
@@ -19,12 +22,11 @@ const namePattern = /^[a-z0-9_][a-z0-9_.-]{2,31}$/
 const tooLarge = 'Fayl ombor hajmidan katta.'
 const unauthorized = 'Qaytadan tizimga kiring.'
 const busy = 'Server band. Birozdan so‘ng qayta urinib ko‘ring.'
-const fail = (status, message) => { throw Object.assign(new Error(message), { status, public: true }) }
+
 const audit = (actor, action, target) => console.info(JSON.stringify({ time: new Date(), actor, action, target }))
 const loginName = input => typeof input === 'string' ? input.trim().toLowerCase() : ''
 const userKey = login => 'users/u-' + login + '.json'
 const sessionKey = token => 'sessions/' + digest(token)
-const filePrefix = login => 'files/u-' + login + '/'
 
 async function credentials(password) {
   const salt = randomBytes(16).toString('hex')
@@ -91,6 +93,21 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     try { return await work() } finally { hashing-- }
   }
 
+  const serialize = serializedByKey()
+  const library = libraryFor(store)
+  // Only persist explicitly remembered sessions. Bind each random token to the
+  // current credentials so password resets also invalidate sessions after sleep.
+  const rememberKey = (token, login, user) => createHmac('sha256', token)
+    .update(login === 'admin' ? adminPassword : user.version).digest('hex')
+  const rememberedLogin = token => /^([a-z0-9_][a-z0-9_.-]{2,31})~[a-f0-9]{64}$/.exec(token)?.[1]
+  const hashPassword = password => limitedHash(() => credentials(password))
+  async function compare(password, user) {
+    const check = await limitedHash(() => derive(password, user.salt, 64, hashOptions))
+    return timingSafeEqual(check, Buffer.from(user.hash, 'hex'))
+  }
+  api.get('/health', (_, res) => res.json({ ok: true }))
+  installDownloads(api, { store, library, account, compare })
+
   api.post('/login', limiter, async (req, res) => {
     const login = loginName(req.body?.login)
     const password = req.body?.password
@@ -98,18 +115,35 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     if (!namePattern.test(login) || typeof password !== 'string' || password.length > 256) reject()
     let user
     try { user = await account(login) } catch (e) { if (!missing(e)) throw e }
-    const check = await limitedHash(() => derive(password, (user || admin).salt, 64, hashOptions))
-    if (!timingSafeEqual(check, Buffer.from((user || admin).hash, 'hex')) || !user) reject()
-    const token = randomBytes(32).toString('hex')
+    if (!await compare(password, user || admin) || !user || !enabled(user)) reject()
+    if (login !== 'admin') await serialize(login, async () => {
+      const current = await account(login)
+      if (!enabled(current) || current.version !== user.version) reject()
+      await store.write(userKey(login), { ...current, lastLogin: Date.now() })
+    })
     const remember = req.body.remember === true
+    const token = (remember ? login + '~' : '') + randomBytes(32).toString('hex')
     const ttl = (remember ? 168 : 12) * 3600_000
-    await store.write(sessionKey(token), { login, version: user.version, expires: Date.now() + ttl })
+    const expires = Date.now() + ttl
+    if (remember) {
+      await library.update(login, data => {
+        data.sessions ||= {}
+        data.sessions[rememberKey(token, login, user)] = expires
+      })
+    } else await store.write(sessionKey(token), { login, version: user.version, expires })
     res.cookie('zipbox', token, remember ? { ...cookie, maxAge: ttl } : cookie)
     res.json({ login, admin: login === 'admin' })
   })
 
   api.post('/logout', async (req, res) => {
-    if (req.cookies.zipbox) await store.remove(sessionKey(req.cookies.zipbox))
+    const token = req.cookies.zipbox
+    const login = rememberedLogin(token)
+    if (login) {
+      const key = rememberKey(token, login, await account(login))
+      if ((await library.read(login)).sessions?.[key]) {
+        await library.update(login, data => { delete data.sessions[key] })
+      }
+    } else if (token) await store.remove(sessionKey(token))
     res.clearCookie('zipbox', cookie).sendStatus(204)
   })
   api.get('/me', (req, res, next) => {
@@ -120,8 +154,19 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     const token = req.cookies.zipbox
     if (!token) fail(401, unauthorized)
     try {
+      const login = rememberedLogin(token)
+      if (login) {
+        const [user, data] = await Promise.all([account(login), library.read(login)])
+        const key = rememberKey(token, login, user)
+        if (!enabled(user) || !(data.sessions?.[key] > Date.now())) fail(401, unauthorized)
+        req.login = login
+        req.user = user
+        req.library = data
+        return next()
+      }
       const session = await store.read(sessionKey(token))
-      if (session.expires <= Date.now() || session.version !== (await account(session.login)).version) {
+      req.user = await account(session.login)
+      if (session.expires <= Date.now() || session.version !== req.user.version || !enabled(req.user)) {
         await store.remove(sessionKey(token))
         fail(401, unauthorized)
       }
@@ -139,8 +184,37 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     next()
   })
   api.get('/users', async (req, res) => {
-    const users = (await store.list('users/')).map(({ key, date }) => ({ name: key.slice(8, -5), date }))
-    res.json({ ...pageOf(req, users, ['name', 'date']), temporary })
+    const [records, files] = await Promise.all([store.list('users/'), store.list('files/')])
+    const users = records.map(({ key, date }) => ({ name: key.slice(8, -5), date, used: 0, count: 0 }))
+    const byName = new Map(users.map(user => [user.name, user]))
+    let used = 0
+    for (const file of files) {
+      used += file.size
+      const user = byName.get(file.key.split('/')[1].slice(2))
+      if (user) { user.used += file.size; user.count++ }
+    }
+    const page = pageOf(req, users, ['name', 'date', 'used'])
+    await Promise.all(page.rows.map(async row => {
+      const { limit = null, blocked = false, expiresAt = null, lastLogin = null } = await account(row.name)
+      Object.assign(row, { limit, blocked, expiresAt, lastLogin })
+    }))
+    res.json({ ...page, temporary, quota, used, totalUsers: users.length, totalFiles: files.length })
+  })
+  api.post('/users/settings', async (req, res) => {
+    const login = loginName(req.body?.login)
+    const { limit, blocked, expiresAt } = req.body || {}
+    if (!namePattern.test(login) || login === 'admin' || typeof blocked !== 'boolean' ||
+        (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > quota)) ||
+        (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt < 1 || expiresAt > 253402300799999))) {
+      fail(400, 'Login, limit yoki muddat noto‘g‘ri.')
+    }
+    await serialize(login, async () => {
+      const user = await account(login)
+      const version = blocked || !enabled(user) || !enabled({ expiresAt }) ? randomUUID() : user.version
+      await store.write(userKey(login), { ...user, limit, blocked, expiresAt, version })
+    })
+    audit(req.login, 'user-settings', { login, limit, blocked, expiresAt })
+    res.sendStatus(204)
   })
   api.post('/users', async (req, res) => {
     const login = loginName(req.body?.login)
@@ -151,24 +225,37 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       fail(400, 'Parol 8–256 belgidan iborat bo‘lsin.')
     }
     const reset = req.body.reset === true
-    if (reset) await account(login)
-    const user = await limitedHash(() => credentials(password))
-    await store.write(userKey(login), user, !reset)
+    const user = await hashPassword(password)
+    await serialize(login, async () => {
+      const previous = reset ? await account(login) : {}
+      await store.write(userKey(login), { ...previous, ...user }, !reset)
+    })
     audit(req.login, reset ? 'password-reset' : 'create-user', login)
     res.status(reset ? 200 : 201).json({ login })
   })
 
-  const uploads = installUploads(api, store, quota)
+  const uploads = installUploads(api, store, quota, { account, library })
   api.get('/files', async (req, res) => {
     const prefix = filePrefix(req.login)
-    const files = await store.list('files/')
+    const [files, data] = await Promise.all([store.list('files/'), req.library || library.read(req.login)])
     const used = files.reduce((sum, entry) => sum + entry.size, 0)
-    const available = Math.max(0, quota - used - uploads.reserved())
-    const rows = files.filter(({ key }) => key.startsWith(prefix)).map(({ key, date, size }) => {
+    const own = files.filter(({ key }) => key.startsWith(prefix))
+    const ownUsed = own.reduce((sum, entry) => sum + entry.size, 0)
+    const limit = req.user.limit ?? quota
+    const available = Math.max(0, Math.min(quota - used - uploads.reserved(),
+      limit - ownUsed - uploads.reserved(null, req.login)))
+    const shares = new Map(Object.values(data.links).filter(link => link.expires > Date.now())
+      .map(link => [link.id, link.expires]))
+    const folders = data.folders.map(folder => ({ ...folder, count: 0 }))
+    const byId = new Map(folders.map(folder => [folder.id, folder]))
+    const rows = own.map(({ key, date, size }) => {
       const id = key.slice(prefix.length)
-      return { id, date, size, name: Buffer.from(id.slice(37), 'base64url').toString() }
-    })
+      const folder = byId.get(data.placements[id])
+      if (folder) folder.count++
+      return { id, date, size, name: fileName(id), folder: folder?.id || '', shareUntil: shares.get(id) }
+    }).filter(row => !req.query.folder || row.folder === req.query.folder)
     res.json({ ...pageOf(req, rows, ['name', 'date', 'size']), temporary, quota, available,
+      limit, ownUsed, folders, count: own.length,
       partSize: store.beginUpload ? partSize : null })
   })
 
@@ -186,7 +273,7 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
       const path = join(temp, 'archive')
       const size = await receive(req, path, quota)
       const id = randomUUID() + '.' + Buffer.from(name).toString('base64url')
-      await uploads.save(filePrefix(req.login) + id, path, size)
+      await uploads.save(req.login, id, path, size)
       res.status(201).json({ id })
     } finally {
       uploading--
@@ -198,14 +285,18 @@ export async function createApp({ store, adminPassword, secure = false, dev = fa
     req.fileKey = filePrefix(req.login) + id
     next()
   })
-  api.get('/files/:id', async (req, res) => {
-    const { body, size } = await store.open(req.fileKey)
-    const name = Buffer.from(req.params.id.slice(37), 'base64url').toString()
-    res.attachment(name).type('application/zip').set('Content-Length', String(size))
-    await pipeline(body, res)
-  })
+  installLibrary(api, { store, library, hashPassword })
+  api.get('/files/:id', (req, res) => download(store, req.login, req.params.id, res))
   api.delete('/files/:id', async (req, res) => {
     await store.remove(req.fileKey)
+    const id = req.params.id
+    const data = await library.read(req.login)
+    if (data.placements[id] || Object.values(data.links).some(link => link.id === id)) {
+      await library.update(req.login, current => {
+        delete current.placements[id]
+        removeLinks(current, id)
+      })
+    }
     audit(req.login, 'delete-file', req.params.id.slice(0, 36))
     res.sendStatus(204)
   })

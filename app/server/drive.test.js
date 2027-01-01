@@ -143,10 +143,11 @@ test('Drive adapter preserves accounts and ZIPs after a cold start, not session 
 
 test('Drive chunks reserve shared space, enforce ownership, validate and publish only whole ZIPs', async t => {
   const drive = fakeDrive()
-  const { api, admin, login } = await start(t, drive, randomUUID())
+  const password = randomUUID()
+  let { api, admin, login, server } = await start(t, drive, password)
   const account = { login: 'other', password: randomUUID() }
   await api('users', admin, account)
-  const other = await login(account)
+  let other = await login(account)
   const { quota, partSize } = await (await api('files', admin)).json()
   assert.equal(quota, 10_000_000_000)
   const begin = size => api('uploads', admin, { name: 'large.zip', size })
@@ -178,6 +179,15 @@ test('Drive chunks reserve shared space, enforce ownership, validate and publish
   const first = await api(path + '?offset=0', admin, zip.subarray(0, partSize))
   assert.equal((await first.json()).offset, partSize)
   assert.equal((await (await api('files', admin)).json()).rows.length, 0)
+  server.close()
+  const restarted = await start(t, drive, password)
+  api = restarted.api
+  admin = restarted.admin
+  other = await restarted.login(account)
+  const resume = { token: path.split('/')[1], size: zip.length, name: 'large.zip' }
+  assert.equal((await api('uploads/restore', other, resume)).status, 404)
+  const restored = await (await api('uploads/restore', admin, resume)).json()
+  assert.deepEqual(restored, { token: resume.token, partSize, offset: partSize })
   assert.equal((await api(path + '?offset=' + partSize, other, zip.subarray(partSize))).status, 404)
   assert.equal((await api(path + '?offset=' + partSize, admin, zip.subarray(partSize))).status, 200)
   const waitForCheck = async path => {
@@ -194,7 +204,7 @@ test('Drive chunks reserve shared space, enforce ownership, validate and publish
   const broken = 'uploads/' + (await (await begin(35)).json()).token
   await api(broken + '?offset=0', admin, zip.subarray(0, 35))
   assert.equal((await waitForCheck(broken)).status, 400)
-  assert.equal(drive.entries.size, 2)
+  assert.deepEqual([...drive.entries.values()].map(e => e.file.appProperties.kind).sort(), ['library', 'user', 'zip'])
 })
 
 test('Drive rejects shared, trashed or unrelated storage folders', async () => {
@@ -239,4 +249,17 @@ test('local OAuth uses only drive.file, checks state and handles denied consent'
   callback.searchParams.set('state', params.get('state'))
   assert.equal((await fetch(callback)).status, 400)
   assert.equal((await done)[0], 1)
+})
+
+test('remembered logins survive sleep until logout or admin password change', async t => {
+  const drive = fakeDrive()
+  const password = randomUUID()
+  const first = await start(t, drive, password)
+  const cookie = await first.login({ login: 'admin', password, remember: true })
+  const second = await start(t, drive, password)
+  assert.equal((await second.api('me', cookie)).status, 200)
+  const changed = await start(t, drive, randomUUID())
+  assert.equal((await changed.api('me', cookie)).status, 401)
+  assert.equal((await second.api('logout', cookie, {})).status, 204)
+  assert.equal((await first.api('me', cookie)).status, 401)
 })

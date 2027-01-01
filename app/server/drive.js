@@ -92,6 +92,7 @@ export async function driveStore(folderId, sessions, request) {
             Object.entries(props).some(([k, v]) => p?.[k] !== v) ||
             !/^[a-z0-9_][a-z0-9_.-]{2,31}$/.test(p.login)) invalid()
         let key = 'users/u-' + p.login + '.json'
+        if (kind === 'library') key = 'library/u-' + p.login + '.json'
         if (kind === 'zip') {
           if (!/^[a-f0-9-]{36}$/.test(p.uuid) || !/^.+\.zip$/i.test(file.name) ||
               /[\\/:*?"<>|\p{Cc}]/u.test(file.name) || Buffer.byteLength(file.name) > 150) invalid()
@@ -108,6 +109,12 @@ export async function driveStore(folderId, sessions, request) {
   async function lookup(key) {
     const user = /^users\/u-([\w.-]+)\.json$/.exec(key)
     const zip = /^files\/u-([\w.-]+)\/([a-f0-9-]{36})\.[\w-]+$/.exec(key)
+    const library = /^library\/u-([\w.-]+)\.json$/.exec(key)
+    if (library) {
+      const records = await find('library', library[1])
+      if (records.length > 1) invalid()
+      return records[0] || null
+    }
     if (!user && !zip) invalid()
     const rows = user ? await find('user', user[1]) : await find('zip', zip[1], zip[2])
     if (rows.length > 1) invalid()
@@ -137,8 +144,8 @@ export async function driveStore(folderId, sessions, request) {
   }
 
   // Keep the resumable URL on the server. Only validated uploads become visible to users.
-  async function beginUpload(name, login, uuid, size) {
-    const location = await initiate(name, { kind: 'pending', login, uuid }, 'application/zip', size)
+  async function beginUpload(name, login, uuid, size, savedLocation) {
+    const location = savedLocation || await initiate(name, { kind: 'pending', login, uuid }, 'application/zip', size)
     let id
     async function send(start, data) {
       const range = data ? start + '-' + (start + data.length - 1) : '*'
@@ -160,6 +167,9 @@ export async function driveStore(folderId, sessions, request) {
       return size
     }
     return {
+      // The session URL stays inside the private storage adapter and owner library.
+      location,
+      probe: () => send(0),
       async append(start, data) {
         try { return await send(start, data) } catch (e) {
           if (e.public || /^DRIVE_4(?!29)/.test(e.code)) throw e
@@ -197,7 +207,7 @@ export async function driveStore(folderId, sessions, request) {
       if (key.startsWith('sessions/')) return sessions.read(key)
       const entry = await lookup(key)
       if (!entry) notFound()
-      if (entry.size > 4096) invalid()
+      if (entry.size > (key.startsWith('library/') ? 8_000_000 : 4096)) invalid()
       return (await request(files + '/' + entry.id + '?alt=media')).json()
     },
     write(key, value, createOnly = false) {
@@ -210,10 +220,11 @@ export async function driveStore(folderId, sessions, request) {
           if ((await updated.json()).id !== existing.id) invalid()
           return
         }
-        if (!createOnly) notFound()
-        const login = key.slice(8, -5)
+        const library = key.startsWith('library/')
+        if (!createOnly && !library) notFound()
+        const login = key.slice(library ? 10 : 8, -5)
         const data = Buffer.from(JSON.stringify(value))
-        await create(login + '.json', { kind: 'user', login }, 'application/json', () => data, data.length)
+        await create(login + (library ? '.library.json' : '.json'), { kind: library ? 'library' : 'user', login }, 'application/json', () => data, data.length)
       })
       pending = work.catch(() => {})
       return work

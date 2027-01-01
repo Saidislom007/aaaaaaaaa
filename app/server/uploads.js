@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import yauzl from 'yauzl'
 import express from 'express'
+import { enabled, fileName, filePrefix, fail } from './library.js'
 
 export const partSize = 16 * 1024 * 1024
 const full = 'Omborda bo‘sh joy yetarli emas.'
-const fail = (status, message) => { throw Object.assign(Error(message), { status, public: true }) }
+
 const badZip = 'ZIP arxivni o‘qib bo‘lmadi. Faylni tekshiring.'
 
 export function checkName(name) {
@@ -59,7 +60,7 @@ export async function validateArchive(path, upload, size) {
   }
 }
 
-export function installUploads(api, store, quota) {
+export function installUploads(api, store, quota, { account, library }) {
   const jobs = new Map()
   let pending = Promise.resolve()
   function serialize(work) {
@@ -68,21 +69,27 @@ export function installUploads(api, store, quota) {
     return task
   }
 
-  function reserved(exclude) {
+  function reserved(exclude, login) {
     let total = 0
     for (const job of jobs.values()) {
-      if (job !== exclude && !job.finished) total += job.size
+      if (job !== exclude && !job.finished && (!login || job.login === login)) total += job.size
     }
     return total
   }
 
-  async function checkSpace(size, exclude) {
-    const used = (await store.list('files/')).reduce((sum, f) => sum + f.size, 0)
+  async function checkSpace(size, login, exclude) {
+    const [files, user] = await Promise.all([store.list('files/'), account(login)])
+    if (!enabled(user)) fail(403, 'Hisob faol emas.')
+    const used = files.reduce((sum, f) => sum + f.size, 0)
     if (used + reserved(exclude) + size > quota) fail(507, full)
+    if (user.limit) {
+      const own = files.filter(f => f.key.startsWith(filePrefix(login))).reduce((sum, f) => sum + f.size, 0)
+      if (own + reserved(exclude, login) + size > user.limit) fail(507, 'Shaxsiy limitda joy yetarli emas.')
+    }
   }
-  const save = (key, path, size) => serialize(async () => {
-    await checkSpace(size)
-    await store.save(key, path, size)
+  const save = (login, id, path, size) => serialize(async () => {
+    await checkSpace(size, login)
+    await store.save(filePrefix(login) + id, path, size)
   })
   if (!store.beginUpload) return { save, reserved }
 
@@ -92,23 +99,46 @@ export function installUploads(api, store, quota) {
     job.timer.unref()
   }
 
-  api.post('/uploads', async (req, res) => {
+  const expired = () => fail(404, 'Yuklash muddati tugagan.')
+  const forget = job => library.update(job.login, data => { delete data.transfers[job.token] })
+
+  api.post(['/uploads', '/uploads/restore'], async (req, res) => {
     const { size, name } = req.body || {}
     checkName(name)
     if (!Number.isSafeInteger(size) || size < 22) fail(400, badZip)
     if (size > quota) fail(507, full)
     const login = req.login
-    const uuid = randomUUID()
-    const token = randomUUID()
-    const job = { login, token, size, offset: 0, id: uuid + '.' + Buffer.from(name).toString('base64url') }
+    const restore = req.path === '/uploads/restore'
+    const token = restore ? req.body.token : randomUUID()
+    if (typeof token !== 'string' || !/^[a-f0-9-]{36}$/.test(token)) expired()
     await serialize(async () => {
+      const existing = jobs.get(token)
+      const saved = existing || (restore && (await library.read(login)).transfers[token])
+      if (restore && (!saved || (existing && existing.login !== login) || saved.size !== size ||
+          fileName(saved.id) !== name || (!existing && saved.expires <= Date.now()))) expired()
+      if (existing) return status(existing, res, { token, partSize })
       if ([...jobs.values()].filter(item => !item.finished).length >= 3) fail(503, 'Server band. Keyinroq urinib ko‘ring.')
-      await checkSpace(size)
-      job.upload = await store.beginUpload(name, login, uuid, size)
+      const id = saved?.id || randomUUID() + '.' + Buffer.from(name).toString('base64url')
+      await checkSpace(size, login)
+      const upload = await store.beginUpload(name, login, id.slice(0, 36), size, saved?.location)
+      const job = { login, token, size, offset: 0, id, upload }
+      if (restore) {
+        try { job.offset = await upload.probe() } catch (e) {
+          if (['DRIVE_404', 'DRIVE_410'].includes(e.code)) { await forget(job); expired() }
+          throw e
+        }
+      } else {
+        await library.update(login, data => {
+          data.transfers[token] = { id, size, location: upload.location, expires: Date.now() + 86400_000 }
+        })
+      }
       jobs.set(token, job)
-      expire(job)
+      if (job.offset === size) {
+        job.verifying = true
+        void finish(job)
+      } else expire(job)
+      res.status(restore ? 200 : 201).json({ token, partSize, offset: job.offset })
     })
-    res.status(201).json({ token, partSize })
   })
 
   function owned(req) {
@@ -116,16 +146,16 @@ export function installUploads(api, store, quota) {
     if (!job || job.login !== req.login) fail(404, 'Yuklash muddati tugagan. Qayta urinib ko‘ring.')
     return job
   }
-  function status(job, res) {
+  function status(job, res, extra) {
     if (job.error) throw job.error
-    if (job.finished) return res.json({ id: job.id, offset: job.size })
-    res.json({ offset: job.offset, verifying: !!job.verifying })
+    if (job.finished) return res.json({ ...extra, id: job.id, offset: job.size })
+    res.json({ ...extra, offset: job.offset, verifying: !!job.verifying })
   }
   async function finish(job) {
     try {
       await validateArchive(null, job.upload, job.size)
       await serialize(async () => {
-        await checkSpace(job.size, job)
+        await checkSpace(job.size, job.login, job)
         await job.upload.publish()
         job.finished = true
       })
@@ -134,18 +164,28 @@ export function installUploads(api, store, quota) {
       await job.upload.discard().catch(() => console.error('ZipBox: failed to remove staged ZIP'))
     } finally {
       job.finished = true
+      await forget(job).catch(() => console.error("ZipBox: stale upload record"))
       job.upload = null
       expire(job)
     }
   }
 
   api.get('/uploads/:token', (req, res) => status(owned(req), res))
-  api.delete('/uploads/:token', (req, res) => {
-    const job = owned(req)
-    if (!job.busy && !job.verifying) {
+  api.delete('/uploads/:token', async (req, res) => {
+    await serialize(async () => {
+      const token = req.params.token
+      const job = jobs.get(token)
+      if (!job) {
+        if (!Object.hasOwn((await library.read(req.login)).transfers, token)) expired()
+        await forget({ login: req.login, token })
+        return
+      }
+      if (job.login !== req.login) expired()
+      if (job.busy || (job.verifying && !job.finished)) fail(409, 'Bo‘lak saqlanmoqda. Biroz kuting.')
       clearTimeout(job.timer)
-      jobs.delete(job.token)
-    }
+      jobs.delete(token)
+      if (!job.finished) await forget(job)
+    })
     res.sendStatus(204)
   })
   api.post('/uploads/:token', (req, res, next) => {
